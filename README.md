@@ -9,16 +9,18 @@
 - 站点：赞话论坛（中文社交/论坛 SPA）
 - 域名：`zanhua.asia`（主域名，用户访问入口）
 - 后端域名：`zanhuaweb.asia`（API 后端，走 Cloudflare）
-- 服务器：香港 VPS `banli@154.201.81.86`，sudo 密码 `198117Aa`
+- 服务器：香港 VPS（**主机、账号与全部凭据只记录在私有交接包里，本文件不再写任何口令**）
 - 站点目录：`/var/www/html/zanhua`
 - SQLite DB：`/var/www/html/zanhua/zanhua.db`
 - 进程管理：`pm2` 应用名 `zanhua`，端口 3001
 - 反代：nginx 1.18（HTTP/2、TLS 证书 `/etc/ssl/zanhua.asia/`）
-- 备份机（仅冷备）：AWS `140.179.167.16`
+- 备份机（仅冷备）：AWS（见私有交接包）
 - GitHub Pages：`vivi232/zanhua-web`（静态资源 CDN）
-- GitHub PAT：`ghp_LWhq...[REDACTED-GITHUB-PAT]zT75`
-- Token 密钥（当前）：`e8226579...[REDACTED-ZANHUA-TOKEN-SECRET]`
 - 用户技术水平：编程新手，通过手机操作
+
+> ⚠️ 2026-11-28 安全整改：本文件的历史版本曾明文写出服务器 sudo 口令、GitHub PAT 前缀/后缀和 token 密钥前缀/后缀。现已全部移除。**这些凭据视为已泄露，必须轮换**（sudo 口令、PAT、以及 `ZANHUA_TOKEN_SECRET` —— 注意轮换 secret 会强制全站登出，需挑低峰期并提前告知用户）。
+>
+> 注意：**旧内容仍存在于该仓库的 git 历史 commit 里**，单改当前文件不能把它从历史中抹掉。要彻底清除只能重写历史 + 强推，风险较高（会破坏本地克隆与 Pages 构建关联），需用户明确要求后再做；轮换口令/令牌才是真正有效的止损。今后**任何** README（包括私有交接包）都不要把凭据写进公开仓库。
 
 ## 2. 网络与架构（关键，v124 修复）
 
@@ -73,12 +75,10 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 
 ## 4. 版本号规则
 
-- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=124）
-- 对外发布的版本：**v1.<(N-1)//30>.<((N-1)%30)+1>**
-  - N=123 → v1.4.3
-  - N=124 → v1.4.4
-- `sw.js?v=` 单独计数（当前 18）
-- `app.css?v=` 单独计数（当前 12）
+- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=148）
+- 对外发布的版本公式 `v1.<(N-1)//30>.<((N-1)%30)+1>` **自 N=130（对外 v1.5.0）起废弃**，之后对外版本按功能里程碑手工命名，内部号 N 继续 +1
+- `sw.js?v=` 单独计数（当前 21）
+- `app.css?v=` 单独计数（当前 15）
 
 ## 5. 每轮交付规范（必须严格遵守）
 
@@ -88,15 +88,14 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 2. **修复**：本地 `/data/work` 编辑代码
 3. **测试**：`node --check`、必要时 curl 验证接口
 4. **构建**：确认无注释、scope_gate 通过
-5. **部署**：SFTP 上传到 `/var/www/html/zanhua`（需要 `sudo cp -f`），**不能 pm2 restart**（除非用户明确要求；restart 会导致 `ZANHUA_TOKEN_SECRET` 随机化、全站强制登出）
+5. **部署**：masters 改完 → 服务器 `bash build.sh N`（Terser 压缩并落到 webroot，旧的 webroot 存成 `_prevwebroot_<时间戳>` 便于回滚）→ 需要重启时**必须 `pm2 restart zanhua` 且不加 `--update-env`**
 6. **验证**：HTTPS 从公网拉一遍比对 md5
 7. **推 GitHub**：走 `ghpush*.py`（GitHub API base64 blob → tree → commit → ref）
 8. **README**：更新本文件
-9. **交付 3 个 zip**：
-   - `zanhua-web-github.zip`：与 GitHub 仓库内容一致
-   - `zanhua-server.zip`：HK 服务器需要的所有文件（含 server.js、admin.html）
-   - `zanhua-ai-handoff.zip`：服务器 zip + 本 README
-10. **一次中文汇报**：说明本轮做了什么、验证结果、用户下一步能感受到的变化；如涉及 pm2 restart，必须写明「会全站强制登出，需要重新登录」；提醒 GitHub Pages CDN 大约滞后 10 分钟生效（只有 push 时提醒）。
+9. **交付 1 个交接包**：`zanhua-ai-handoff-v<N>.zip`，内部结构沿用 v123 包：
+   `zanhua-handoff/{masters,dist/github,dist/server,server-config,server-extras,tools,README.md}`
+   （其中 `README.md` 是 30 万+ 字符的完全手册，含凭据，**只发给 AI，绝不外传**；公开仓库里这份 `README.md` 不含任何凭据）
+10. **一次中文汇报**：说明本轮做了什么、验证结果、用户下一步能感受到的变化；如涉及 pm2 restart，必须实测确认 `ZANHUA_TOKEN_SECRET` 未变、用户未被登出；提醒 GitHub Pages CDN 大约滞后 10 分钟生效（只有 push 时提醒）。
 
 ## 6. v124 变更摘要
 
@@ -122,11 +121,12 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 
 ## 8. 服务器运维要点
 
-- SSH：`paramiko.SSHClient` + `AutoAddPolicy`，`banli / 198117Aa`
-- sudo：所有需要 root 的命令都 `echo "198117Aa" | sudo -S <cmd>`
-- 上传：SFTP（paramiko），落 `/tmp`，再 `sudo cp -f` 到 `/var/www/html/zanhua`
-- **不要用 `pm2 restart`**：`ZANHUA_TOKEN_SECRET` 未持久化，restart 后所有旧 token 失效 → 全站强制登出
-- nginx reload 是安全的（`sudo systemctl reload nginx`），只影响反代配置
+- SSH：以 root 直连 HK（paramiko；主机与口令只写在私有交接包）
+- 服务器默认 shell 是 **dash**，复杂命令一律写成脚本上传后用 `bash` 跑，不要在命令里嵌引号/`$( )`
+- 上传：SFTP 落 `/tmp`，再 `install -m` / `cp -f` 到目标位置
+- **`pm2 restart zanhua` 不会登出用户**：`ZANHUA_TOKEN_SECRET`、`VIDEO_SIGN_SALT`、`CODE_SIGN_SALT`、`ZANHUA_IDCARD_KEY`、`ZANHUA_ZUI_PASSWORD` 已固化在 pm2 环境（`/root/.pm2/dump.pm2`）。只要**不加 `--update-env`**，重启后密钥字节不变（v148 实测：进程 environ 与 dump.pm2 的 md5 完全一致）。加 `--update-env` 会用当前登录 shell 的环境覆盖，那些变量缺失时才会导致全站登出。
+- 日志轮转：`/etc/logrotate.d/pm2-zanhua`（size 20M、rotate 7、copytruncate）。pm2 error log 曾长到 100MB 且无轮转。
+- nginx reload 是安全的（`systemctl reload nginx`），只影响反代配置
 - 日志：
   - `pm2 logs zanhua --lines 50`（错误日志常见有：水印处理失败 / ERR_HTTP_HEADERS_SENT，历史遗留，不影响主流程）
   - `/var/log/nginx/access.log` 只有 SW 硬编码到 IP 的资源请求，用户主流量走 Pages → 看不到
@@ -151,45 +151,58 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 - `adUpload` multer 字段名是 **`files`（复数）**，且是 `multer.array`
 - `adUpload` 返回结构：`{code:1, data:{urls:[...], covers:[...]}}`
 - Python f-string 里嵌 JS 的 `{}` 会解析报错，改成写脚本文件 SFTP 上传再执行
-- GitHub API 从沙箱直连会被 GnuTLS / HTTP2 stream 报错，必须**通过 HK 服务器**发 curl（HK 直连 GitHub 可达）
+- GitHub API 从沙箱直连会被 GnuTLS / HTTP2 stream 报错，`raw.githubusercontent.com` 还会被 SSL reset；**推 GitHub 与校验仓库内容都要从 HK 服务器发**
+
+## 10.1 v148 新增的坑
+
+- 后台 try/catch 把接线错误吞掉：给 `getIpGeo()` 加过大范围 try/catch 后，测试脚手架漏拷贝 `CF_V4/CF_V6` 常量导致 `ReferenceError` 被静默吞成 `null`，误判成"接口不通"。**验证子系统时先直接调用它的判断函数**（`isCloudflarePeer` 等），再看整体结果。
+- `sqlite3 <不存在的.db>` 会**创建**一个 0 字节库；曾因此在 webroot 造出多余的 `forum.db`。写库路径前先确认文件名（线上是 `zanhua.db`）。
+- `linkGuestVisits()` 的 SQL 回调是 `() => {}`，出错会被完全吞掉。这类"看不见失败的写操作"必须在 DB 副本上用真实 `sqlite3` 驱动跑一遍，看 `changes` 计数。
+- `pkill -f wm_worker.py` 会顺手杀掉生产水印 worker（`watermark.js:42` 会自动重启，但别依赖它）。
 
 ## 11. 遗留 / 待做
 
-- **需要在下次允许重启时一并做**（因为会强制登出，用户没主动要求就先攒着）：
-  - `EMBED_QUALITY` 88 → 80（水印嵌入 JPEG 质量，省服务器 CPU）
-  - admin extract 超时 `3e4` → `3e5`
-  - `EXTRACT_TIMEOUT_MS` `12e4` → `24e4`
+- ~~`EMBED_QUALITY` 88 → 80~~ **v148 已做**（连同 `REQUEST_TIMEOUT_MS` 12s→60s、`wm_worker.py` `method=4`→`method=2`，见 §19）
+- ~~admin extract 超时 `3e4` → `3e5`、`EXTRACT_TIMEOUT_MS` `12e4` → `24e4`~~ **仍未做**：提取比嵌入更吃 CPU，1 vCPU 上 60s 内已跑不完典型样本，贸然放大超时会让用户端长时间空等；等有低峰窗口或换机器再处理
+- **缩略图路由双次嵌水印放大**：`server.js` 的 thumb 处理链对同一张图可能再次触发嵌入（约 898–901 / 959 行附近）。改动会直接影响游客可见行为，未经用户明确要求不要动
 - AdSense 如果继续报 ads.txt 未找到，去 AdSense 面板请求重新抓取
 
 ## 12. 关键代码定位（app.js）
 
 | 位置 | 说明 |
 |---|---|
-| 行 47 | `API_HOST`（v124 修改，按 hostname 分派） |
-| 行 49 | `API_FALLBACK` |
-| 行 416 | `adDlGate` — 下载时暂停 imgPrefetch |
-| 行 428 | `adQueueRun` — 优先级队列调度 |
-| 行 456 | `adBootPriority` — 骨架屏阶段优先下载第一条广告（v124 新增 localStorage 保存） |
-| 行 675 | `adFetchNow` — 拉单条广告 blob |
-| 行 705 | `adVideoBlobUrl` — 加入队列并返回 promise |
-| 行 1712 | `api()` — 所有 API 请求入口（带重试和 forceLogout 处理） |
-| 行 4137 | `loadPosts` — 首页帖子加载 |
-| 行 13082 | 页面启动 boot 段（v124 在此新增广告视频 boot 预下载） |
+| 行 56 | `API_HOST`（v124 修改，按 hostname 分派） |
+| 行 58 | `API_FALLBACK` |
+| 行 427 | `adDlGate` — 下载时暂停 imgPrefetch |
+| 行 439 | `adQueueRun` — 优先级队列调度 |
+| 行 467 | `adBootPriority` — 骨架屏阶段优先下载第一条广告（localStorage 保存） |
+| 行 740 | `adFetchNow` — 拉单条广告 blob |
+| 行 777 | `adVideoBlobUrl` — 加入队列并返回 promise |
+| 行 1790 | `reportVisit()` — 页面访问上报；**v148 删掉了开头的 `if (!getToken()) return;`，游客也上报** |
+| 行 1794 | `api()` — 所有 API 请求入口（带重试和 forceLogout 处理） |
+| 行 4225 | `loadPosts` — 首页帖子加载 |
+| 行 13213 / 13239 | boot 段与 `visibilitychange` 中的 `reportVisit()` 调用 |
 
 ## 13. 关键代码定位（server.js）
 
 | 位置 | 说明 |
 |---|---|
-| 行 423 | `ALLOWED_ORIGINS`（CORS） |
-| 行 425 | `app.use` CORS 中间件 |
-| 行 555 | 部分接口 `Access-Control-Allow-Origin: *` |
-| 行 13311 | `adUpload` handler |
+| 行 426 | `ALLOWED_ORIGINS`（CORS） |
+| 行 430 | CORS 中间件 |
+| 行 581 | 部分接口 `Access-Control-Allow-Origin: *` |
+| 行 1609 | `getRealClientIP(req)` — v148 真实 IP 取值链（CF 范围校验 + XFF 抗伪造） |
+| 行 2543 | `recordVisit()` — v148 起游客也入库，并写 province/city/district/isp/country |
+| 行 2580 | `linkGuestVisits()` — 注册/登录时把 30 天内游客访问归到账号 |
+| 行 3642 起 | v148 cz88 真实 IP 归属地子系统（`GEO_API_HOST` / 缓存 / `getIpGeo` 行 3805 / `provinceFromGeo` 行 3829 / `getIpGeoRow` 行 3853） |
+| 行 6159 | `GET /api/ipGeo` — 改为走 cz88，只查调用者自己的 IP（**已移除 `?ip=` 透传，避免变成免费定位代理**） |
+| 行 11097 | `GET /api/admin/userVisits` — 后台访问记录（含游客） |
+| 行 13934 | `adUpload` handler |
 | `parseToken()` | Authorization 空/无效 → 返回 null → 游客路径 |
 | `postList` | 游客返回 `{code:1, data:[4条]}`；`limited:true` 让前端显示「登录查看更多」 |
 
 ---
 
-**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `543e5f7da98d9b9f7d702681350f7945`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
+**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（应为 `9b6092d0d23d2c20817e457f1cfad77a`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
 
 **接手第二步**：用手机打开 `https://zanhua.asia`（无痕/未登录）→ 首页应能看到 4 条帖子；继续下滑应出现「登录查看更多内容」提示。
 
@@ -425,3 +438,83 @@ POST /api/v1/parse?wait=30  {url:<分享链接>}
 
 ### 待办
 - ad 28（星海轨迹 iPhone18）解析返回 NOT_FOUND，需作者把作品设为公开后再切直链；当前仍走本机 mp4。
+
+
+---
+
+## 19. v131 → v147 版本索引（历史文档缺失，按 GitHub commit 与线上实测还原）
+
+v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，内部号一直加到 N=147。可核实的关键节点：
+
+| N | 说明 |
+|---|---|
+| 131–139 | 广告视频 blob 化与 `ad.zanhua.asia` 直连调试期（仓库多出 `dytest.html`、`videos/ad27.mp4`、`videos/ad28.mp4`）；`backup_v140_adblob` 是这一段的存档点 |
+| 140–144 | 144 = `2e3d43b175`「江苏上课时段实时封禁 + 后台节假日设置 + NTP 每 3 天校准」（改了 server.js ⇒ 有 pm2 restart） |
+| 145 | `77fa3bbbf4`：app.js 改为 Terser 压缩上线，并建 `/root/zanhua_master`（700/root）私有原文 + `build.sh N` 流水线，公开仓库只放压缩产物 |
+| 146 | `9cd34199`：Apple squircle 圆角引擎 → **已被 `e85da0f5` revert** |
+| 147 | `3daafb09`：`index.html` / `404.html` 加 no-cache meta，强制刷掉旧缓存 |
+
+对外版本号自 N=130 起不再用公式推算，以 commit 描述与本表为准。
+
+
+## 20. v1.5.1（index.html N=148，2026-11-28）— 真实 IP 归属地（cz88）+ 水印超时修复
+
+这一版是两件事：**归属地从"猜"变成"查"**，以及**水印嵌入失败（请求超时）的根因修复**。
+
+### 20.1 为什么要换掉旧的归属地逻辑
+
+线上 IPv6 普及后，大量用户的 socket 源地址是移动/联通的 IPv6 前缀，而旧的 cz88 IPv4 库对 IPv6 无能为力，于是 `resolveProvinceForUser()` 退化成"翻这个账号历史上出现过的 IPv4 记录"来猜省份 —— 用户换了网络就报错省，注册地也长期为空。
+
+实测验证了换掉它是可行的：中国联通 IPv6 `240e:3a3:a209:7651:...` 用 cz88 阿里云接口 90ms 返回 `江苏 / 扬州市 / 高邮市 / 中国电信`（该前缀实际由电信代播，说明必须查真实 IP，历史猜测毫无意义）。旧的 `pickUserIPv4()` 与 IPv6 回退分支已删除。
+
+### 20.2 后端 cz88 子系统（server.js 行 3642 起）
+
+对用户的 6 条硬性要求逐条落实：
+
+1. **每个 IP 缓存 7 天**：内存缓存 `GEO_TTL_MS = 7*24*3600*1e3`，另加磁盘缓存 `/var/lib/zanhua/geo_cache.json`（600/root，30 秒防抖 + 每 5 分钟定时落盘，启动时回灌）。查不到的结果进 10 分钟负缓存，同一 IP 的并发请求用 in-flight 去重合并，条目上限 2 万。
+2. **超时 2.5s，任何异常都不抛错**：`https.request` 设 `timeout = 2500`；超时、网络错误、HTTP 非 200、JSON 解析失败一律 `resolve(null)`，全链路外层再包一层 try/catch。**用户端绝不会因为定位失败而看到报错或变慢。**
+3. **`get_real_client_ip()`**：即 `getRealClientIP(req)`（行 1609）。先判断 socket 对端是否落在 Cloudflare IP 段内 —— 只有落在 CF 段里才信任 `CF-Connecting-IP`，否则从 `X-Forwarded-For` 右侧往左扫第一个非 CF、非内网地址；再退回 nginx 写的 `X-Real-IP`，最后退回 socket 对端。伪造 XFF 头拿不到别人的归属地。
+4. **AppCode 绝不出现在前端和日志**：密钥只存在 `/etc/zanhua/geo.env`（目录 700、文件 600、owner root），由服务端按需读取。实测 `ZANHUA_TOKEN_SECRET` 所在的那个 node 进程环境里 **没有** `GEO_APPCODE`，压缩后的 app.js / index.html / 仓库文件里也搜不到该字符串。
+5. **函数签名**：`getIpGeo(ip)` → `Promise<{country, province, city, districts, isp} | null>`。
+6. **前台只显示省份，城市/区/运营商只在后台可见**：`provinceFromGeo()` 把港澳台规范化为「中国香港 / 中国澳门 / 中国台湾」，海外返回国家名，国内返回去后缀的省名 —— 这是用户端唯一可见的字段。`city / district / isp / country` 落库后仅 `admin.html` 的「归属地」列与访问记录弹窗渲染。
+
+`GET /api/ipGeo`（行 6159）也改成走 cz88，返回 `{country, regionName, province, city, districts, isp}`，并且**只允许查调用者自己的 IP** —— 我顺手删掉了原来的 `req.query.ip` 透传，否则它会变成一个可以被任何人刷的免费定位代理（还顺带消耗你的 AppCode 配额）。
+
+### 20.3 游客访问记录与注册/登录归户
+
+- 前端 `reportVisit()` 原本第一行就是 `if (!getToken()) return;`，后端 `/api/visit` 也只记已登录用户 —— 游客访问从来没有被记录过。现在两端都放开：新增 `GET /api/visit` 无条件写库，游客行 `uid = ''`。
+- `recordVisit()`（行 2543）一次写入 `province/city/district/isp/country`；命中内存缓存就同步写，没命中就先插占位行、拿到结果再按 `lastID` UPDATE，不阻塞响应。
+- `linkGuestVisits()`（行 2580）在**注册成功**和**登录成功**两条路径后各调一次，把 30 天内 `uid=''` 且 `cleared=0`、device 或 fp 相同的游客行 UPDATE 到该账号名下，并回填空手机号。
+- `users` 表补齐注册期采集：`register_city / register_district / register_isp` 与 `last_province / last_city / last_district / last_isp`（连同原有列一起 INSERT，16 列）；`user_visits` 也加了 `province/city/district/isp/country`，并建 `idx_visit_env`。
+- 后台新增「游客访问记录」按钮（同一弹窗，`uid='guest'`），游客行带 `游客` 徽章；实测在 DB 副本上跑真实的链接 SQL：命中 1 行、手机号成功回填、不匹配的游客行保持 `uid=''`。
+
+### 20.4 水印「嵌入失败：请求超时」根因与修复
+
+`水印嵌入失败: 请求超时` 不是 Pillow 慢，而是超时预算给少了 + 编码参数太重：
+
+- `watermark.js:17` `REQUEST_TIMEOUT_MS` 由 12s 提到 **60s**（`EXTRACT_TIMEOUT_MS` 保持 120s 未动，理由见 §11）。
+- `watermark.js:15` `EMBED_QUALITY` 88 → **80**（可用 `WM_QUALITY` 环境变量覆盖）。
+- `wm_worker.py:33` WEBP `method=4` → **method=2**：1 vCPU 上 method 4 的压缩搜索耗时远超必要，肉眼差别很小。
+- 修复后嵌入实测 **0.31–0.36s**（热路径），比修复前基线快约 3 倍，错误日志里的超时条目不再新增。
+- 诊断记录与两份 patch 存 `wm/`（根因分析 + `01-watermark-timeout-12s-to-60s.patch` + `02-optional-method2-quality80.patch`）。
+
+### 20.5 顺带处理的运维债与一处源码安全回退
+
+- pm2 错误日志已长到 **100MB 且没有轮转** → 新增 `/etc/logrotate.d/pm2-zanhua`（size 20M、rotate 7、compress、copytruncate），已强制跑过一次，当前错误日志 0 字节、历史保留在 `.1`。
+- `/root/zanhua_master/app.js` 曾一度变成"只有压缩产物、没有原文"（v145 建流水线后又退化），本轮用可还原的可读源码替换，并逐字节 diff 确认与线上产物只差本轮这一处改动（删 `reportVisit` 的游客 return 门）。原文流水线恢复正常。
+- 本 README 曾把服务器 sudo 口令、PAT 与 token 密钥片段写进公开仓库 → 已在 §1 移除并加了轮换提示。
+
+### 20.6 线上状态与验证（2026-11-28）
+
+| 文件 | md5 |
+|---|---|
+| webroot `server.js` | `9b6092d0d23d2c20817e457f1cfad77a` |
+| webroot `app.js` | `f510d47f2d94ce17b166a3f8d95d4503` |
+| webroot `index.html` | `d3f82e8ca90140e5d54e6ea938cbd0ad`（`app.js?v=148`、`sw.js?v=21`） |
+| webroot `admin.html` | `56969af01056987538b8368bcc72d3ec` |
+| master `watermark.js` | `d5991dcda56615db72eae312c67d47e0` |
+| master `wm_worker.py` | `547f60d83e2e6ed6a7858e3f98a1d591` |
+
+- GitHub commit `c7980a0a098d053f1a7ebba90c5bb62622b03027`（只推 app.js / index.html / 404.html；`admin.html`、`server.js` 从未进仓库，Pages 上 `admin.html` 仍 404）。
+- pm2 restart 127 → **129**，两次都**不加** `--update-env`：`ZANHUA_TOKEN_SECRET` 在进程 environ 与 `dump.pm2` 里的 md5 完全一致（64 字节，`ff7b4e3e…`），**本轮没有任何用户被强制登出**。
+- 测试数据已清理：临时游客行与 `/tmp` 下的 DB 副本全部删除，`user_visits` 里无残留。
