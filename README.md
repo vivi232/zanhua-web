@@ -190,19 +190,19 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 | 行 426 | `ALLOWED_ORIGINS`（CORS） |
 | 行 430 | CORS 中间件 |
 | 行 581 | 部分接口 `Access-Control-Allow-Origin: *` |
-| 行 1609 | `getRealClientIP(req)` — v148 真实 IP 取值链（CF 范围校验 + XFF 抗伪造） |
-| 行 2543 | `recordVisit()` — v148 起游客也入库，并写 province/city/district/isp/country |
-| 行 2580 | `linkGuestVisits()` — 注册/登录时把 30 天内游客访问归到账号 |
-| 行 3642 起 | v148 cz88 真实 IP 归属地子系统（`GEO_API_HOST` / 缓存 / `getIpGeo` 行 3805 / `provinceFromGeo` 行 3829 / `getIpGeoRow` 行 3853） |
-| 行 6159 | `GET /api/ipGeo` — 改为走 cz88，只查调用者自己的 IP（**已移除 `?ip=` 透传，避免变成免费定位代理**） |
-| 行 11097 | `GET /api/admin/userVisits` — 后台访问记录（含游客） |
-| 行 13934 | `adUpload` handler |
+| 行 1615 | `getRealClientIP(req)` — v148 真实 IP 取值链（CF 范围校验 + XFF 抗伪造） |
+| 行 2552 | `recordVisit()` — v148 起游客也入库，并写 province/city/district/isp/country |
+| 行 2589 | `linkGuestVisits()` — 注册/登录时把 30 天内游客访问归到账号 |
+| 行 3651 起 | v148 cz88 真实 IP 归属地子系统（`GEO_API_HOST` / 缓存 / `getIpGeo` 行 3814 / `provinceFromGeo` 行 3838 / `getIpGeoRow` 行 3862） |
+| 行 6168 | `GET /api/ipGeo` — 改为走 cz88，只查调用者自己的 IP（**已移除 `?ip=` 透传，避免变成免费定位代理**） |
+| 行 11106 | `GET /api/admin/userVisits` — 后台访问记录（含游客） |
+| 行 13943 | `adUpload` handler |
 | `parseToken()` | Authorization 空/无效 → 返回 null → 游客路径 |
 | `postList` | 游客返回 `{code:1, data:[4条]}`；`limited:true` 让前端显示「登录查看更多」 |
 
 ---
 
-**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（应为 `9b6092d0d23d2c20817e457f1cfad77a`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
+**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（应为 `5138f1dc52dcbc1d72a483f9f42aaccc`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
 
 **接手第二步**：用手机打开 `https://zanhua.asia`（无痕/未登录）→ 首页应能看到 4 条帖子；继续下滑应出现「登录查看更多内容」提示。
 
@@ -467,24 +467,24 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 
 实测验证了换掉它是可行的：中国联通 IPv6 `240e:3a3:a209:7651:...` 用 cz88 阿里云接口 90ms 返回 `江苏 / 扬州市 / 高邮市 / 中国电信`（该前缀实际由电信代播，说明必须查真实 IP，历史猜测毫无意义）。旧的 `pickUserIPv4()` 与 IPv6 回退分支已删除。
 
-### 20.2 后端 cz88 子系统（server.js 行 3642 起）
+### 20.2 后端 cz88 子系统（server.js 行 3651 起）
 
 对用户的 6 条硬性要求逐条落实：
 
 1. **每个 IP 缓存 7 天**：内存缓存 `GEO_TTL_MS = 7*24*3600*1e3`，另加磁盘缓存 `/var/lib/zanhua/geo_cache.json`（600/root，30 秒防抖 + 每 5 分钟定时落盘，启动时回灌）。查不到的结果进 10 分钟负缓存，同一 IP 的并发请求用 in-flight 去重合并，条目上限 2 万。
 2. **超时 2.5s，任何异常都不抛错**：`https.request` 设 `timeout = 2500`；超时、网络错误、HTTP 非 200、JSON 解析失败一律 `resolve(null)`，全链路外层再包一层 try/catch。**用户端绝不会因为定位失败而看到报错或变慢。**
-3. **`get_real_client_ip()`**：即 `getRealClientIP(req)`（行 1609）。先判断 socket 对端是否落在 Cloudflare IP 段内 —— 只有落在 CF 段里才信任 `CF-Connecting-IP`，否则从 `X-Forwarded-For` 右侧往左扫第一个非 CF、非内网地址；再退回 nginx 写的 `X-Real-IP`，最后退回 socket 对端。伪造 XFF 头拿不到别人的归属地。
+3. **`get_real_client_ip()`**：即 `getRealClientIP(req)`（行 1615）。先判断 socket 对端是否落在 Cloudflare IP 段内 —— 只有落在 CF 段里才信任 `CF-Connecting-IP`，否则从 `X-Forwarded-For` 右侧往左扫第一个非 CF、非内网地址；再退回 nginx 写的 `X-Real-IP`，最后退回 socket 对端。伪造 XFF 头拿不到别人的归属地。
 4. **AppCode 绝不出现在前端和日志**：密钥只存在 `/etc/zanhua/geo.env`（目录 700、文件 600、owner root），由服务端按需读取。实测 `ZANHUA_TOKEN_SECRET` 所在的那个 node 进程环境里 **没有** `GEO_APPCODE`，压缩后的 app.js / index.html / 仓库文件里也搜不到该字符串。
 5. **函数签名**：`getIpGeo(ip)` → `Promise<{country, province, city, districts, isp} | null>`。
 6. **前台只显示省份，城市/区/运营商只在后台可见**：`provinceFromGeo()` 把港澳台规范化为「中国香港 / 中国澳门 / 中国台湾」，海外返回国家名，国内返回去后缀的省名 —— 这是用户端唯一可见的字段。`city / district / isp / country` 落库后仅 `admin.html` 的「归属地」列与访问记录弹窗渲染。
 
-`GET /api/ipGeo`（行 6159）也改成走 cz88，返回 `{country, regionName, province, city, districts, isp}`，并且**只允许查调用者自己的 IP** —— 我顺手删掉了原来的 `req.query.ip` 透传，否则它会变成一个可以被任何人刷的免费定位代理（还顺带消耗你的 AppCode 配额）。
+`GET /api/ipGeo`（行 6168）也改成走 cz88，返回 `{country, regionName, province, city, districts, isp}`，并且**只允许查调用者自己的 IP** —— 我顺手删掉了原来的 `req.query.ip` 透传，否则它会变成一个可以被任何人刷的免费定位代理（还顺带消耗你的 AppCode 配额）。
 
 ### 20.3 游客访问记录与注册/登录归户
 
 - 前端 `reportVisit()` 原本第一行就是 `if (!getToken()) return;`，后端 `/api/visit` 也只记已登录用户 —— 游客访问从来没有被记录过。现在两端都放开：新增 `GET /api/visit` 无条件写库，游客行 `uid = ''`。
-- `recordVisit()`（行 2543）一次写入 `province/city/district/isp/country`；命中内存缓存就同步写，没命中就先插占位行、拿到结果再按 `lastID` UPDATE，不阻塞响应。
-- `linkGuestVisits()`（行 2580）在**注册成功**和**登录成功**两条路径后各调一次，把 30 天内 `uid=''` 且 `cleared=0`、device 或 fp 相同的游客行 UPDATE 到该账号名下，并回填空手机号。
+- `recordVisit()`（行 2552）一次写入 `province/city/district/isp/country`；命中内存缓存就同步写，没命中就先插占位行、拿到结果再按 `lastID` UPDATE，不阻塞响应。
+- `linkGuestVisits()`（行 2589）在**注册成功**和**登录成功**两条路径后各调一次，把 30 天内 `uid=''` 且 `cleared=0`、device 或 fp 相同的游客行 UPDATE 到该账号名下，并回填空手机号。
 - `users` 表补齐注册期采集：`register_city / register_district / register_isp` 与 `last_province / last_city / last_district / last_isp`（连同原有列一起 INSERT，16 列）；`user_visits` 也加了 `province/city/district/isp/country`，并建 `idx_visit_env`。
 - 后台新增「游客访问记录」按钮（同一弹窗，`uid='guest'`），游客行带 `游客` 徽章；实测在 DB 副本上跑真实的链接 SQL：命中 1 行、手机号成功回填、不匹配的游客行保持 `uid=''`。
 
@@ -508,7 +508,7 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 
 | 文件 | md5 |
 |---|---|
-| webroot `server.js` | `9b6092d0d23d2c20817e457f1cfad77a` |
+| webroot `server.js` | `5138f1dc52dcbc1d72a483f9f42aaccc` |
 | webroot `app.js` | `f510d47f2d94ce17b166a3f8d95d4503` |
 | webroot `index.html` | `d3f82e8ca90140e5d54e6ea938cbd0ad`（`app.js?v=148`、`sw.js?v=21`） |
 | webroot `admin.html` | `56969af01056987538b8368bcc72d3ec` |
@@ -518,3 +518,26 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 - GitHub commit `c7980a0a098d053f1a7ebba90c5bb62622b03027`（只推 app.js / index.html / 404.html；`admin.html`、`server.js` 从未进仓库，Pages 上 `admin.html` 仍 404）。
 - pm2 restart 127 → **129**，两次都**不加** `--update-env`：`ZANHUA_TOKEN_SECRET` 在进程 environ 与 `dump.pm2` 里的 md5 完全一致（64 字节，`ff7b4e3e…`），**本轮没有任何用户被强制登出**。
 - 测试数据已清理：临时游客行与 `/tmp` 下的 DB 副本全部删除，`user_visits` 里无残留。
+
+### 20.7 同轮的 IP 链路修正（重要：这解释了为什么之前几条测试是废的）
+
+第一次上线后我自测发现：经 `cloudflared` 隧道进来的请求，`user_visits.ip` 被记成 `::ffff:127.0.0.1`、归属地全空，`/api/ipGeo` 一律「定位失败」——而 cz88 接口本身在服务器上是正常的（直连 `8.8.8.8` 与联通 IPv6 都返回 200 + 正确数据）。
+
+根因不在接口，而在自己的 IP 工具函数：node 双栈 socket 会把 IPv4 连接的 `remoteAddress` 写成 **IPv4-mapped IPv6**（`::ffff:127.0.0.1`），`ipToBytes()` 按 IPv6 解出 16 字节，而 `isPrivateOrLoopback()` 写的是 `if (!b || b.length !== 4) return false;` → mapped 形式的 `127.x/10.x/192.168.x` 全被判成「公网」，于是"只信任本机代理转发头"的分支根本进不去。
+
+修了两处（都在 server.js 行 1480 起的 IP 工具区）：
+
+1. `cleanIpRaw()` 把 `::ffff:a.b.c.d` / `::a.b.c.d` 归一成点分 IPv4 —— 内网判断、CF 段匹配、落库、封禁匹配从此只看一种形式。
+2. `getRealClientIP()` 改成显式可信门：仅当 socket 对端 ∈ Cloudflare 段 **或** 是本机回环/内网时，才依次采信 `CF-Connecting-IP` → `X-Real-IP` → `X-Forwarded-For`（右起，跳过 CF 段与内网）；外部直连时转发头一概不信（ufw 默认拒绝 3001，外部本来就打不到 node）。`X-Real-IP` 落在 CF 段时也跳过——CF 回源时 nginx 的 `$remote_addr` 就是 CF 边缘 IP，存下来只是一条定位不了的废记录。
+
+**为什么回环对端可以信转发头**：能到 node 的只有本机 nginx 与本机 cloudflared；而 Cloudflare 自己会覆盖 `CF-Connecting-IP`（客户端带这个头进来会被 CF 直接 `403 error code 1000`，实测）。所以"对端是本机"≈"这些头是我们自己的前置写的"。
+
+**为什么这不是"为了让测试变绿"**：服务器上有 `cloudflared tunnel run`，`zanhuaweb.asia` 走 CF 代理。真实访客经隧道进来时 nginx 看到的 `$remote_addr` 就是 `::1`，真实 IP 只存在于 CF 头/XFF 左段；不这么改，所有隧道访客的归属地会永久为空。
+
+验证：
+- 纯函数单测 12 条全过（★切代码做单测时必须从 `const CF_V4 =` 开始切，只从 `function cleanIpRaw` 起切会漏掉 CF 段常量，`isCloudflarePeer` 抛 ReferenceError 被外层 try/catch 静默吞成 null —— 本轮第一次误判「接口不通」就是这么来的）。
+- 服务器本机：`X-Forwarded-For: 240e:3a3:a209:7651:...` → `中国/江苏/扬州/高邮市/中国电信`；`8.8.8.8` → `美国/加利福尼亚州/山景城/Google LLC`；伪造内网 `10.1.2.3` → 正确降级「定位失败」。
+- 沙箱走公网隧道（不带任何伪造头）：新增记录 `ip=39.102.163.47`、`province=北京`、`isp=阿里云`；`/api/ipGeo` 同路径返回 `中国/北京/北京/阿里云`。
+- 本轮测试产生的 7 条游客记录（id 640–646）已全部删除，`user_visits` 回到 637 条；error log 0 字节。
+- pm2 restarts 最终 **127 → 131**（三次重启都没加 `--update-env`，`ZANHUA_TOKEN_SECRET` md5 始终一致，**无人被登出**）。
+- 顺带改掉 `build.sh` 结尾的误导提示——它原本教人 `pm2 restart zanhua --update-env`（连回滚提示也是），这正是历史「全站登出」的源头；现在写明**绝对不要加 `--update-env`** 并附密钥自检命令。
