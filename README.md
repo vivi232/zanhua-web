@@ -75,7 +75,7 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 
 ## 4. 版本号规则
 
-- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=148）
+- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=149）
 - 对外发布的版本公式 `v1.<(N-1)//30>.<((N-1)%30)+1>` **自 N=130（对外 v1.5.0）起废弃**，之后对外版本按功能里程碑手工命名，内部号 N 继续 +1
 - `sw.js?v=` 单独计数（当前 21）
 - `app.css?v=` 单独计数（当前 15）
@@ -160,9 +160,17 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 - `linkGuestVisits()` 的 SQL 回调是 `() => {}`，出错会被完全吞掉。这类"看不见失败的写操作"必须在 DB 副本上用真实 `sqlite3` 驱动跑一遍，看 `changes` 计数。
 - `pkill -f wm_worker.py` 会顺手杀掉生产水印 worker（`watermark.js:42` 会自动重启，但别依赖它）。
 
+## 10.2 v149 新增的坑
+
+- ★**SQLite 列亲和性**：`posts.id` 是 `TEXT PRIMARY KEY`、`user_violations.content_id` 是 `TEXT`，而 `reports.target_id` 声明为 `INTEGER`。node-sqlite3 绑定 **JS number 去查 TEXT 列永远返回 0 行**（不做隐式转换），症状就是"帖子明明在库里却报『帖子不存在』"。**一律把内容 id 归一成数字字符串再绑定**（`normContentId()` / `String(target_id)`），字符串对 TEXT 与 INTEGER 两种列都能命中。
+- **`--update-env` 不要拼进组合命令**：本轮我在一条 `&&` 链里误带了一次 `pm2 restart zanhua --update-env`。pm2 该选项是**合并**登录 shell 环境、不是清空，恰好旧密钥还在 → 无人被登出，但这依赖实现细节、属于运气。规则：重启单独成一条命令，逐字写 `pm2 restart zanhua`，重启后立刻比对 `ZANHUA_TOKEN_SECRET` 的 md5。
+- **服务器 loopback 调后台接口必须带 `Host: zanhuaweb.asia`**：`isAdminOnlyPath()` 有 `ADMIN_HOSTS` 网关（`banli.site` / `zanhuaweb.asia` / `154.201.81.86` / `zanhua.asia`），不带就被挡回"请使用zanhuaweb.asia/zanhua/访问管理员后台"。
+- **解封必须"全量撤销"**：一条内容可能挂多条违规，只撤销最新一条会导致"帖子已恢复但仍标着已封禁"的自相矛盾状态。`liftContentPunish()` 现对该内容的全部未撤销违规一起处理，且遇 `永久封禁` 直接拒绝（防止用「解封」绕过永久封禁）。
+
 ## 11. 遗留 / 待做
 
 - ~~`EMBED_QUALITY` 88 → 80~~ **v148 已做**（连同 `REQUEST_TIMEOUT_MS` 12s→60s、`wm_worker.py` `method=4`→`method=2`，见 §19）
+- ~~举报成立不隐藏内容 / 帖子管理没有封禁功能~~ **v149 已做**（见 §21）
 - ~~admin extract 超时 `3e4` → `3e5`、`EXTRACT_TIMEOUT_MS` `12e4` → `24e4`~~ **仍未做**：提取比嵌入更吃 CPU，1 vCPU 上 60s 内已跑不完典型样本，贸然放大超时会让用户端长时间空等；等有低峰窗口或换机器再处理
 - **缩略图路由双次嵌水印放大**：`server.js` 的 thumb 处理链对同一张图可能再次触发嵌入（约 898–901 / 959 行附近）。改动会直接影响游客可见行为，未经用户明确要求不要动
 - AdSense 如果继续报 ads.txt 未找到，去 AdSense 面板请求重新抓取
@@ -196,13 +204,18 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 | 行 3651 起 | v148 cz88 真实 IP 归属地子系统（`GEO_API_HOST` / 缓存 / `getIpGeo` 行 3814 / `provinceFromGeo` 行 3838 / `getIpGeoRow` 行 3862） |
 | 行 6168 | `GET /api/ipGeo` — 改为走 cz88，只查调用者自己的 IP（**已移除 `?ip=` 透传，避免变成免费定位代理**） |
 | 行 11106 | `GET /api/admin/userVisits` — 后台访问记录（含游客） |
+| **行 3205–3400** | **v149 内容处置链**：`CONTENT_KINDS` / `normContentId()` / `getContentKind()` / `isRowHidden()` / `resolveContentTarget()` / `punishContent()` / `liftContentPunish()` / `openViolationsByContent()` / `notifyContentHiddenOnly()` |
+| **行 10741** | `POST /api/admin/handleReport`（v149 重写：`{id, action, penalize?, reason?}`，结论写 `reports.handle_action/handle_note`） |
+| **行 12106** | `POST /api/admin/banPostContent`（v149 新增：`{postId, action:'ban'/'unban', reason}`） |
+| **行 12061** | `POST /api/admin/togglePostHidden`（v149：取消隐藏委托 `liftContentPunish`） |
+| **行 1167–1169** | v149 容错 ALTER/索引：`reports.handle_action`、`reports.handle_note`、`idx_violation_content ON user_violations(content_id)` |
 | 行 13943 | `adUpload` handler |
 | `parseToken()` | Authorization 空/无效 → 返回 null → 游客路径 |
 | `postList` | 游客返回 `{code:1, data:[4条]}`；`limited:true` 让前端显示「登录查看更多」 |
 
 ---
 
-**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（应为 `5138f1dc52dcbc1d72a483f9f42aaccc`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
+**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（v149 应为 `2bf956df1a9c33b90b5ad7ed8f8fb6fa`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
 
 **接手第二步**：用手机打开 `https://zanhua.asia`（无痕/未登录）→ 首页应能看到 4 条帖子；继续下滑应出现「登录查看更多内容」提示。
 
@@ -541,3 +554,44 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 - 本轮测试产生的 7 条游客记录（id 640–646）已全部删除，`user_visits` 回到 637 条；error log 0 字节。
 - pm2 restarts 最终 **127 → 131**（三次重启都没加 `--update-env`，`ZANHUA_TOKEN_SECRET` md5 始终一致，**无人被登出**）。
 - 顺带改掉 `build.sh` 结尾的误导提示——它原本教人 `pm2 restart zanhua --update-env`（连回滚提示也是），这正是历史「全站登出」的源头；现在写明**绝对不要加 `--update-env`** 并附密钥自检命令。
+
+---
+
+## 21. v1.5.2（index.html N=149，2026-11-28）— 举报成立真正下架内容 + 帖子管理新增「封禁 / 解封」
+
+用户原话：**「你优化一下代码。还有，你那个帖子管理里面没有帖子封禁的功能。用户举报帖子，举报成立之后，没有办法让那个帖子自动隐藏。」**
+
+### 21.1 之前的真实缺陷（已复现确认）
+- 后台点「举报成立」只写 `reports.status=1` 和一段给举报人的话术，**从不调用任何下架函数** → 被举报的帖子照样公开。线上积压的举报 #4 / #5（帖子 `7006155273`、`6161092350`，2026-11-24 因「色情 / 性暗示」被举报，内容涉及诱导未成年人）就是「处理完了但还挂在站内」。
+- 后台「帖子管理」只有 `隐藏 / 恢复显示`，没有封禁语义，也看不到该内容是否已经产生违规记录、处罚多久。
+- `togglePostHidden` 取消隐藏只把 `visibility` 改回 `public`，**不撤销对应的违规记录** → 用户处罚还在生效、页面却显示「内容正常」，状态自相矛盾。
+
+### 21.2 本轮做法：把「下架」收敛成唯一一条链（`server.js` 行 3205–3400）
+| 函数 | 作用 |
+|---|---|
+| `CONTENT_KINDS` | 6 类内容的元数据：`post / comment / confession / confession_comment / homework / homework_comment / message`，各自记录表名、`hideTarget`、作者列（私信是 `from_user`）、正文字段、中文名 |
+| `normContentId()` | ★把内容 id 统一成数字**字符串**再绑定（见 §10.2 的亲和性坑） |
+| `resolveContentTarget()` | 定位内容行，返回 `{found, id, kind, label, hideTarget, row, hidden, authorId, text}` |
+| `punishContent()` | **唯一下架出口**：总是隐藏（幂等），`penalize` 为真且作者不是管理员时再计一条违规 |
+| `liftContentPunish()` | **唯一点**：撤销该内容**全部**未撤销违规 + 还原可见性；遇「永久封禁」直接拒绝并提示去「违规管理」人工处理 |
+| `openViolationsByContent()` | 批量反查「这条内容还有没有生效处罚」，给列表打「已封禁」标记，走新索引 |
+
+接入点全部走这条链，不再各写各的状态：
+- `POST /api/admin/handleReport`（重写、扁平化）：`approved` → `punishContent`，`rejected` → 只标记；目标已删 → `approved_target_gone`；类型不认识 → `unknown_type`（**不会假装成功**）。结论写进新增的 `reports.handle_action`（`violation_hidden` / `hidden_only` / `rejected` / …）与 `reports.handle_note`。
+- **新增** `POST /api/admin/banPostContent`：`{postId, action:'ban'|'unban', reason}`。管理员主动封禁必然计违规；解封会提示撤销了几条违规记录。
+- `togglePostHidden` 的「取消隐藏」委托 `liftContentPunish`，被拒绝时把原因原样抛回后台。
+- `GET /api/admin/reports` 批量补充 `target_exists / target_hidden / target_author`；`GET /api/admin/posts` 补 `visibility` 与 `banned / violation_id / penalty_*`。
+
+### 21.3 后台界面（admin.html，287KB / 4,655 行，**永不进 GitHub**）
+- 帖子列表三态徽章 `正常 / 已隐藏 / 已封禁`（封禁显示处罚类型与天数），按钮随状态给 `解封` / `恢复显示`+`封禁` / `隐藏`+`封禁`；封禁前弹框填原因并二次确认。
+- 举报面板重写：新增「内容状态」列与红色 `成立但仍可见` 徽章；处理弹窗三选一 `计入违规并隐藏` / `仅隐藏不处罚` / `驳回举报` + 处置说明；原因码全部中文化。
+- ★修掉帖子标题未转义导致的后台 XSS（管理员打开含 `<img onerror>` 的标题即会执行）。
+
+### 21.4 顺带的代码优化
+删除重复注册的死路由 `POST /api/admin/delPost`（同名注册两次、后者永不生效）；`handleReport` 从 4 层回调金字塔压平；新增 `idx_violation_content`；修 `reportDetail` 因 id 绑定错误**永远加载不出被举报帖子**的老 bug；修后台列表 XSS。
+
+### 21.5 验证
+- 离线功能测试 **39 项断言全过**（在生产库的副本上跑，测完删除副本，库里没有留下任何测试行）。
+- 线上回环实测：两条积压举报现返回「举报成立：已隐藏帖子 #7006155273，用户端不再显示」；两帖 `status=1 / visibility='moderation_hidden' / pre_hide_visibility='public'`，用户端读 SQL 已查不到；本轮按「仅隐藏、不追溯计违规」处置，要升级成处罚可用新的「封禁」按钮重做。
+- `pm2 restarts` 131 → **133**，`ZANHUA_TOKEN_SECRET` md5 与 `/root/.pm2/dump.pm2` 一致 → **无人被登出**（中途一次 `--update-env` 误触已核实无害，教训见 §10.2）。
+- 匿名访问、`/app.js?v=149` 正常，pm2 error log 无新增。GitHub 本轮只需推 `index.html` / `404.html`（`app.js` 与仓库逐字节相同，未重推）。
