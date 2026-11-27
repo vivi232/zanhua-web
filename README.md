@@ -516,7 +516,7 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 | master `wm_worker.py` | `547f60d83e2e6ed6a7858e3f98a1d591` |
 
 - GitHub commit `c7980a0a098d053f1a7ebba90c5bb62622b03027`（只推 app.js / index.html / 404.html；`admin.html`、`server.js` 从未进仓库，Pages 上 `admin.html` 仍 404）。
-- pm2 restart 127 → **129**，两次都**不加** `--update-env`：`ZANHUA_TOKEN_SECRET` 在进程 environ 与 `dump.pm2` 里的 md5 完全一致（64 字节，`ff7b4e3e…`），**本轮没有任何用户被强制登出**。
+- pm2 restarts **127 → 131**（本轮共三次重启，每次都**不加** `--update-env`）：实测 `ZANHUA_TOKEN_SECRET` 在 node 进程 environ 与 `/root/.pm2/dump.pm2` 里字节完全相同（64 字符，md5 值只登记在私有交接包，不写进公开仓库），**本轮没有任何用户被强制登出**。
 - 测试数据已清理：临时游客行与 `/tmp` 下的 DB 副本全部删除，`user_visits` 里无残留。
 
 ### 20.7 同轮的 IP 链路修正（重要：这解释了为什么之前几条测试是废的）
