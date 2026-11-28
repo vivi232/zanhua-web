@@ -75,7 +75,7 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 
 ## 4. 版本号规则
 
-- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=149）
+- `index.html` 中 `app.js?v=N` 的 N 是内部版本号（当前 N=150）
 - 对外发布的版本公式 `v1.<(N-1)//30>.<((N-1)%30)+1>` **自 N=130（对外 v1.5.0）起废弃**，之后对外版本按功能里程碑手工命名，内部号 N 继续 +1
 - `sw.js?v=` 单独计数（当前 21）
 - `app.css?v=` 单独计数（当前 15）
@@ -167,10 +167,26 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 - **服务器 loopback 调后台接口必须带 `Host: zanhuaweb.asia`**：`isAdminOnlyPath()` 有 `ADMIN_HOSTS` 网关（`banli.site` / `zanhuaweb.asia` / `154.201.81.86` / `zanhua.asia`），不带就被挡回"请使用zanhuaweb.asia/zanhua/访问管理员后台"。
 - **解封必须"全量撤销"**：一条内容可能挂多条违规，只撤销最新一条会导致"帖子已恢复但仍标着已封禁"的自相矛盾状态。`liftContentPunish()` 现对该内容的全部未撤销违规一起处理，且遇 `永久封禁` 直接拒绝（防止用「解封」绕过永久封禁）。
 
+## 10.3 v150 新增的坑
+
+- ★**「仅隐藏」也必须可申诉，但它绝不能进处罚阶梯**。v149 的「仅隐藏」发的是一条纯文本 `内容处理通知`，前端渲染成普通气泡、没有申诉入口。v150 改成写一条 `user_violations.hidden_only=1` 的记录，复用与阿里云自动审核**一字不差**的 `用户违规通知` 模板（前端只认这条模板才会渲染卡片 + 「查看详情」跳安全中心申诉）。三处必须同时成立，缺一条就会变成真处罚：`penalty_type='内容隐藏'`、`penalty_days=0`、`penalty_end_time=''`，并且 `content_type` **永不升级成 `all`**。
+  - 阶梯计数 SQL 必须带 `AND COALESCE(hidden_only,0)=0`（`server.js:3176`），否则点几次「仅隐藏」就把用户推到「限制功能 / 永久封禁」。
+  - 历史重算 `recalc_violations_penalty_once`（`server.js:1332`）同样要排除 `hidden_only`，否则重启后这些记录会被阶梯公式重新算成真实处罚。
+  - 功能拦截查询只认 `penalty_type IN ('限制功能','永久封禁')`，所以 `内容隐藏` 天然不会封功能——**不要**为了让它「生效」去改这条查询。
+- **疑似违规（medium）不再自动下架**：`enqueueSuspect()`（`server.js:3536`）现在只 INSERT `content_suspects`，不再 `setReviewFlag(...,1)`。以前写 `review=1` 会让帖子在青少年模式信息流里被悄悄摘掉（列表 SQL 带 `AND (p.review IS NULL OR p.review=0)`），等于没经人工复核就自动处罚。`setReviewFlag()` 仍保留，用于「放行」时清除历史遗留的 `review=1`。
+- **`/api/admin/suspects` 的 id 亲和性坑复发过一次**：`content_suspects.content_id` 是 **INTEGER**，而 `posts.id` / `user_violations.content_id` 是 **TEXT**。跨表判定「这条内容还在不在 / 是不是已被隐藏」时必须 `normContentId()` 转成字符串绑定，否则永远显示「内容不存在」。
+- **评论数不能用 ±1 维护**：`hideViolationContent` 用 `MAX(comments-1,0)` 而恢复用 `comments+1`，遇到计数本就对不上、或重复隐藏同一条内容时，**解封一次就把评论数凭空加 1**（v150 自检实测复现）。现改为按真实可见评论数重算：`UPDATE posts SET comments=(SELECT COUNT(*) FROM comments WHERE post_id=? AND COALESCE(status,0)=0) WHERE id=?`。
+- **后台 loopback 调 admin 接口仍要带 `Host: zanhuaweb.asia`**；另外 `checkAdmin()` 只认 `Authorization: Bearer admin_<base64(uid:ts)>.<hmac>` 且 `ts >= SERVER_START_MS`——**重启即作废旧 token**，自检脚本必须在重启之后现造 token。
+- **CZ88 接口的查询参数是 `?ip=`，不是 `?v=`**：写成 `?v=` 时接口 HTTP 200 但 `code != 200`，表现为「全部解析失败」，很容易误判成配额用尽。
+
 ## 11. 遗留 / 待做
 
 - ~~`EMBED_QUALITY` 88 → 80~~ **v148 已做**（连同 `REQUEST_TIMEOUT_MS` 12s→60s、`wm_worker.py` `method=4`→`method=2`，见 §19）
 - ~~举报成立不隐藏内容 / 帖子管理没有封禁功能~~ **v149 已做**（见 §21）
+- ~~评论 / 作业 / 表白墙没有封禁入口、后台看不到疑似违规之外的内容处置状态~~ **v150 已做**（`/api/admin/banContent` + 新增「评论管理」页，见 §22）
+- ~~疑似违规被自动处理（自动 `review=1` 下架）~~ **v150 已改为只登记、由管理员判定**（见 §22.3）
+- ~~后台没有「有哪些待办 / 未读」的汇总~~ **v150 已做**（`/api/admin/pendingSummary` + 顶栏铃铛、侧边栏红点、概览面板，见 §22.4）
+- ~~历史 IP 归属地没校准、后台看不到省 / 市 / 区县~~ **v150 已做**（CZ88 全量回填 + 后台用户列表三段归属地，见 §22.5）
 - ~~admin extract 超时 `3e4` → `3e5`、`EXTRACT_TIMEOUT_MS` `12e4` → `24e4`~~ **仍未做**：提取比嵌入更吃 CPU，1 vCPU 上 60s 内已跑不完典型样本，贸然放大超时会让用户端长时间空等；等有低峰窗口或换机器再处理
 - **缩略图路由双次嵌水印放大**：`server.js` 的 thumb 处理链对同一张图可能再次触发嵌入（约 898–901 / 959 行附近）。改动会直接影响游客可见行为，未经用户明确要求不要动
 - AdSense 如果继续报 ads.txt 未找到，去 AdSense 面板请求重新抓取
@@ -190,6 +206,9 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 | 行 1794 | `api()` — 所有 API 请求入口（带重试和 forceLogout 处理） |
 | 行 4225 | `loadPosts` — 首页帖子加载 |
 | 行 13213 / 13239 | boot 段与 `visibilitychange` 中的 `reportVisit()` 调用 |
+| **行 12145** | `violationKindLabel()` — **v150** 违规类型中文化（帖子 / 评论 / 作业 / 表白墙内容 / 表白墙评论 / 作业评论 / 私信 / 昵称 / 简介 / 头像 / 视频内容 / 账号） |
+| **行 12165** | `violationPenaltyLabel()` — **v150** 处罚文案，`penalty_type='内容隐藏'` 或 `hidden_only=1` 显示「内容已隐藏」，不再出现「0天封禁」 |
+| 行 12175 | `renderSafetyCenter()` — 安全中心，违规列表与申诉入口（v150 起同样吃上面两个 helper） |
 
 ## 13. 关键代码定位（server.js）
 
@@ -204,18 +223,30 @@ app.js, sw.js, index.html, app.css, 404.html, CNAME, ads.txt, README.md, zanhua_
 | 行 3651 起 | v148 cz88 真实 IP 归属地子系统（`GEO_API_HOST` / 缓存 / `getIpGeo` 行 3814 / `provinceFromGeo` 行 3838 / `getIpGeoRow` 行 3862） |
 | 行 6168 | `GET /api/ipGeo` — 改为走 cz88，只查调用者自己的 IP（**已移除 `?ip=` 透传，避免变成免费定位代理**） |
 | 行 11106 | `GET /api/admin/userVisits` — 后台访问记录（含游客） |
-| **行 3205–3400** | **v149 内容处置链**：`CONTENT_KINDS` / `normContentId()` / `getContentKind()` / `isRowHidden()` / `resolveContentTarget()` / `punishContent()` / `liftContentPunish()` / `openViolationsByContent()` / `notifyContentHiddenOnly()` |
-| **行 10741** | `POST /api/admin/handleReport`（v149 重写：`{id, action, penalize?, reason?}`，结论写 `reports.handle_action/handle_note`） |
-| **行 12106** | `POST /api/admin/banPostContent`（v149 新增：`{postId, action:'ban'/'unban', reason}`） |
-| **行 12061** | `POST /api/admin/togglePostHidden`（v149：取消隐藏委托 `liftContentPunish`） |
-| **行 1167–1169** | v149 容错 ALTER/索引：`reports.handle_action`、`reports.handle_note`、`idx_violation_content ON user_violations(content_id)` |
+| **行 3211–3410** | **v149 内容处置链**（v150 扩充）：`CONTENT_KINDS`(3220) / `normContentId()`(3236) / `getContentKind()` / `isRowHidden()` / `resolveContentTarget()` / `punishContent()`(3299) / `liftContentPunish()`(3343) / `openViolationsByContent()`(3404) |
+| **行 3110 / 3139** | `hideViolationContent()` / `restoreViolationContent()` — **v150 改为按真实可见评论数重算 `posts.comments` / `homework.comments`**，不再 ±1 |
+| **行 3168** | `recordViolation()` — **v150 新增第 9 参 `opts.hiddenOnly`**：写 `hidden_only=1`、`penalty_type='内容隐藏'`、天数 0、无结束时间、`content_type` 不升级 `all`，但通知模板与自动审核完全一致（含 32 位 `appeal_token`，可申诉） |
+| **行 3176** | ★阶梯计数 SQL 带 `AND COALESCE(hidden_only,0)=0`（仅隐藏不累犯） |
+| **行 1332** | `recalc_violations_penalty_once` — 同样过滤 `hidden_only`，防止重启后把「仅隐藏」重算成真实处罚 |
+| **行 1172** | v150 容错 ALTER：`ALTER TABLE user_violations ADD COLUMN hidden_only INTEGER DEFAULT 0` |
+| **行 3536** | `enqueueSuspect()` — **v150 只登记 `content_suspects`，不再写 `review=1`**（疑似违规先不处理，交管理员判定） |
+| **行 10433** | `POST /api/admin/handleSuspect` — **v150 重写**：`{id, action:'pass'|'violation', penalize, note}`，内容类走 `punishContent`，昵称/简介走重置，头像/视频帧删文件；结论写 `content_suspects.handle_note` |
+| **行 10368** | `GET /api/admin/suspects` — v150 补 `type_label / user_phone / can_ban / content_found / content_hidden / content_state`（正常展示 / 已隐藏 / 已删除不存在） |
+| **行 10890** | **★v150 新增** `GET /api/admin/pendingSummary` — 待办中心：举报 / 申诉 / 疑似违规 / 意见反馈 / 解封申诉 / 订阅订单 / 服务订单 / 企业认证，返回 `{items,total,fresh,window_ms}`，`?since=` 自定义未读窗口（默认 24h） |
+| **行 12264** | **★v150 新增** `adminPunishContent()` + 行 12322 `POST /api/admin/banContent` — `{contentType, contentId, action:'ban'|'hide'|'unban', reason}`，7 类内容统一走这条 |
+| 行 12325 | `POST /api/admin/banPostContent` — v149 的帖子专用入口，现仅做参数归一后转 `adminPunishContent`（兼容旧按钮） |
+| **行 12335 / 12365** | **★v150 新增** `ADMIN_COMMENT_KINDS` + `GET /api/admin/comments` — 帖子评论 / 表白墙评论 / 作业评论三张表的后台列表（表名、外键、父表标题列全部白名单常量），带 `hidden / banned / penalty_type / hidden_only / parent_title` 与三页签计数 |
+| 行 10985 | `GET /api/admin/users` — **v150 起额外返回 `register_isp`**（连同 register/last 的 province/city/district），后台据此显示三段式归属地 |
+| 行 9213 / 12445 | `GET /api/admin/homeworks` / `GET /api/admin/confessions` — v150 补 `COALESCE(status,0)` 与 `openViolationsByContent()` → `hidden / banned / penalty_type / hidden_only` |
+| **行 10826** | `POST /api/admin/handleReport`（v149 重写，v150 起「仅隐藏」返回 `hidden_only` 并生成可申诉记录），结论写 `reports.handle_action/handle_note` |
+| **行 1167–1172** | v149 容错 ALTER/索引：`reports.handle_action`、`reports.handle_note`、`idx_violation_content ON user_violations(content_id)`，v150 再加 `hidden_only` 列 |
 | 行 13943 | `adUpload` handler |
 | `parseToken()` | Authorization 空/无效 → 返回 null → 游客路径 |
 | `postList` | 游客返回 `{code:1, data:[4条]}`；`limited:true` 让前端显示「登录查看更多」 |
 
 ---
 
-**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（应为 `f510d47f2d94ce17b166a3f8d95d4503`）→ `md5sum /var/www/html/zanhua/server.js`（v149 应为 `2bf956df1a9c33b90b5ad7ed8f8fb6fa`）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
+**接手第一步**：SSH 到 HK → `md5sum /var/www/html/zanhua/app.js`（v150 应为 `6bd01903809a33617e93d5f0bee7b12c`）→ `md5sum /var/www/html/zanhua/server.js`（v150 应为 `086e919731522fb7eb33eb34bd729112`）→ `md5sum /var/www/html/zanhua/admin.html`（`93c9d48b0cb1c2d75c2d043775c6e4f4`，**永不进 GitHub**）→ `curl -sI https://zanhua.asia/ads.txt` 应 200。
 
 **接手第二步**：用手机打开 `https://zanhua.asia`（无痕/未登录）→ 首页应能看到 4 条帖子；继续下滑应出现「登录查看更多内容」提示。
 
@@ -595,3 +626,75 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 - 线上回环实测：两条积压举报现返回「举报成立：已隐藏帖子 #7006155273，用户端不再显示」；两帖 `status=1 / visibility='moderation_hidden' / pre_hide_visibility='public'`，用户端读 SQL 已查不到；本轮按「仅隐藏、不追溯计违规」处置，要升级成处罚可用新的「封禁」按钮重做。
 - `pm2 restarts` 131 → **133**，`ZANHUA_TOKEN_SECRET` md5 与 `/root/.pm2/dump.pm2` 一致 → **无人被登出**（中途一次 `--update-env` 误触已核实无害，教训见 §10.2）。
 - 匿名访问、`/app.js?v=149` 正常，pm2 error log 无新增。GitHub 本轮只需推 `index.html` / `404.html`（`app.js` 与仓库逐字节相同，未重推）。
+
+---
+
+## 22. v1.5.3（index.html N=150，2026-11-28）— 全站内容封禁 + 「仅隐藏」可申诉 + 疑似违规只登记 + 后台待办中心 + CZ88 归属地校准
+
+用户原话：**「你帖子、评论、作业、表白墙都要有这种封禁的系统，然后要和用户封禁的那种提示差不多，也要是同样可以申诉……那个阿里云内容安全审核……帖子违规处理的那种提示就是非常好的，你就按照他那种样式。」「阿里云内容安全审核，这个疑似违规你没有做好。疑似违规就先不处理，让管理员来处理。」「你给管理员后台做个未读消息功能，就是需要处理的事，比如说又有哪些新增的订阅订单，有哪些要处理的举报、申诉、疑似违规之类的。」「你用 CZ88 把之前的 IP 校准一遍，在平台上面显示正确的 IP 归属。」「而且管理员后台似乎看不到省、区、县。管理员后台要能看到省、区、县。」**
+
+### 22.1 本轮交付的五件事
+| 需求 | 落地 |
+|---|---|
+| ① 帖子 / 评论 / 作业 / 表白墙都能封禁，提示同款、可申诉 | 新增 `POST /api/admin/banContent`（`server.js:12264` / `12322`）+ 后台新页「评论管理」（`/api/admin/comments`）；帖子/表白墙/作业列表补状态列与 `隐藏 / 封禁 / 解封` 按钮 |
+| ② 「仅隐藏」也走自动审核那套提示且能申诉 | `recordViolation(..., {hiddenOnly:true})` 写 `user_violations.hidden_only=1`，复用**逐字相同**的 `用户违规通知` 模板（`server.js:3168`） |
+| ③ 疑似违规先不处理 | `enqueueSuspect()`（`server.js:3536`）删掉 `setReviewFlag(...,1)`，只登记；`/api/admin/handleSuspect`（`10433`）重写为 `放行 / 仅隐藏 / 判违规` |
+| ④ 后台未读 / 待办 | `GET /api/admin/pendingSummary`（`server.js:10890`）+ admin.html 顶栏铃铛、侧边栏红点、概览面板、60s 轮询、localStorage 已读时间 |
+| ⑤ IP 归属校准 + 后台显示省 / 市 / 区县 | `geo_backfill150.js` 全量回填 users / user_visits，`geo_content150.js` 校准帖子与评论的对外属地；`/api/admin/users` 补 `register_isp`，前端渲染三段归属地 |
+
+### 22.2 内容封禁全覆盖（后端 + 后台）
+- `adminPunishContent()` 三个动作：`ban`＝隐藏 + 计违规（走原有累犯阶梯，可能升级为 `限制功能` / `永久封禁`）；`hide`＝隐藏 + 计一条 `hidden_only` 记录（不限制任何功能）；`unban`＝恢复可见 + 撤销该内容上全部未撤销违规（遇永久封禁直接拒绝，提示去「违规管理」）。
+- id 一律 `normContentId()` 归一为数字字符串（`posts.id` / `user_violations.content_id` 是 TEXT，`content_suspects.content_id` 是 INTEGER），v149 的亲和性坑在疑似违规面板又复现过一次，已修。
+- 后台原本**完全没有评论列表**，所以新建 `ADMIN_COMMENT_KINDS`（`server.js:12335`）白名单描述 `comments / confession_comments / homework_comments` 三张表的表名、外键、父表、父标题列、中文名，`GET /api/admin/comments`（`12365`）只允许拼这些常量、keyword 仅作绑定参数；返回行带 `hidden / banned / violation_id / penalty_type / hidden_only / parent_title` 和三个页签的 `total / hidden` 计数。
+- `GET /api/admin/confessions`、`GET /api/admin/homeworks` 补 `COALESCE(status,0)` 与 `openViolationsByContent()`，列表新增「状态」列（`正常 / 已隐藏 / 已封禁(内容已隐藏|N天封禁|永久封禁)`）。
+- 旧 `POST /api/admin/banPostContent` 保留为兼容入口，仅做参数归一后转 `adminPunishContent`，避免两套逻辑。
+
+### 22.3 「仅隐藏」= 可申诉的 `hidden_only` 记录（本轮核心语义）
+用户看到的卡片与阿里云自动审核**完全一致**，线上实测落库原文：
+```
+用户违规通知
+
+违规原因：广告引流·站外引流/推广
+违规类型：广告引流
+处理结果：内容已隐藏（不限制功能使用）
+处理时间：2026-11-28 09:29:52
+
+您发布的帖子"（图片/视频内容，无文字）"因包含违规内容已被系统处理。请遵守赞话社区规范，维护良好的社区氛围。
+
+查看详情
+```
+- 该记录 `penalty_type='内容隐藏'`、`penalty_days=0`、`penalty_end_time=''`、`content_type` 保持内容类型本身（**绝不升级 `all`**），并带 32 位 `appeal_token`、`appeal_status='pending'` → 用户可从安全中心直接申诉，走的就是原有 `appealSubmit` → 后台「申诉」链路。
+- 三处保护必须同时存在：阶梯计数 `AND COALESCE(hidden_only,0)=0`（`3176`）、历史重算同过滤（`1332`）、功能拦截只认 `penalty_type IN ('限制功能','永久封禁')`。实测「仅隐藏」后 `ladderCount` 与 `activeBan` 均无变化。
+- 纯图片 / 视频帖子没有正文，原文快照为空时会写占位符「（图片/视频内容，无文字）」，避免通知里出现 `帖子""` 这种断裂文案。
+- 解封时 `liftContentPunish` 会把 `hidden_only` 记录一起置为 `revoked` 并给作者发《违规处罚解除通知》。
+
+### 22.4 疑似违规只登记 + 后台待办中心
+- `enqueueSuspect()` 现在只 INSERT `content_suspects`，**不再自动 `review=1`**，也不给用户发任何通知；库里历史遗留的 `posts.review=1` 实测为 0 条。
+- `/api/admin/handleSuspect` 提供 `pass`（放行，顺带清 `review` 标记）/ `violation + penalize=false`（仅隐藏）/ `violation + penalize=true`（隐藏并计违规）三种，备注写进 `content_suspects.handle_note`；昵称 / 简介走字段重置，头像 / 视频帧删文件，非内容类只能「仅记录违规」。
+- `/api/admin/pendingSummary` 一次返回 8 类待办（待处理举报、待处理申诉、疑似违规待复核、待回复意见反馈、封禁解封申诉、待确认订阅订单、待确认服务订单、待审核企业认证），每类给 `count`（当前待处理）与 `fresh`（默认 24h 内新增，`?since=<毫秒>` 可调），全部走白名单表/列/条件。
+- admin.html：`.bell-btn` 铃铛 + `.bell-dot` 总未读点，`.pend-pop` 明细浮层（点任一项跳对应页并标记已读），侧边栏与移动端 tab 的 `.pend-dot` 分模块红点，概览页 `.pend-grid` 待办面板；60 秒轮询一次，退出登录清定时器。已读基线存 `localStorage.zanhuaAdminPendingSeenAt`。
+- 线上实测返回：`举报0 申诉0 疑似违规0 反馈1 解封申诉1 订阅1 服务2 企业0`，`total=5`、窗口 24h。
+
+### 22.5 CZ88 归属地校准与后台展示
+- `/home/banli/geo_backfill150.js`（md5 `2a199fc9e21f1b51fe459ceb7acfc44d`）：收集 `users.register_ip` / `users.last_ip` / `user_visits.ip` 去重，跳过回环 / 私网 / 保留段 / Cloudflare 出口，串行 + 600ms 节流 + 单次退避重试，`--max-fail 15` / `--max-runtime 1800` 预算保护，默认只填空值、`--overwrite` 才覆盖旧值，分批 `BEGIN IMMEDIATE` 写入，绝不打印 AppCode。
+- 生产实跑：`284/284` 个 IP 全部解析成功、失败 0、平均 292ms、总耗时 253.6s；写入 `users.register_*` 162 行、`users.last_*` 158 行、`user_visits` 633 行。跑前先 `sqlite3 .backup /root/db_bak_pre150geo.db`。
+- 校准后填充率：用户表 164 个账号 → 省 163 / 市 135 / 区县 81 / 运营商 162；访问记录 638 条 → 省 634 / 市 486 / 区县 360 / 运营商 634（缺的多为海外 IP 与运营商会无数据）。
+- 内容表对外属地：`/home/banli/geo_content150.js`（md5 `5d71923085c9913cb6ca5c62a6ee1b56`）复用同一份缓存，58 行内容、38 个 IP，仅需 14 次接口调用，校准 1 条（帖子 `#9244483370` 原标「北京」→ CZ88 为「江苏」）。
+- 后台 `/api/admin/users` 现返回 `register_province/city/district/isp` 与 `last_*` 四件套，用户列表「归属地」一栏主行显示 `省/市/区县`，下面分别列出「注册」「最近」的 省 / 市 / 区县 / 运营商；访问记录弹窗同样显示三段式并允许国家 / 区县参与筛选。
+
+### 22.6 表结构变更（容错 ALTER，`server.js:1172`）
+- `user_violations` 新增 `hidden_only INTEGER DEFAULT 0`。老库无需迁移脚本，重启后自动补列；所有读写点统一用 `COALESCE(hidden_only,0)`，老行按「真实处罚」处理。
+
+### 22.7 自检与线上验证
+- 离线功能测试升级为 **466 行 / 108 项断言**（`_moderation_test.js` md5 `b9e0c1e408fcd54005a017bb5c0e8c30`），在生产库 `.backup` 副本上 **PASS 108 / FAIL 0**：帖子封禁→幂等→解封全撤销、`hidden_only` 卡片格式与可申诉性、不进阶梯、不被功能拦截命中，评论 / 作业 / 作业评论 / 表白墙 / 表白墙评论五类各跑「封禁→计违规→卡片→解封→复原」（库内无真实数据时自动插自检样本并在测后删除），疑似违规只登记不 `review=1`，非法 id / 不支持类型 / 管理员内容免罚 / 永久封禁不可绕过解封。
+- 线上回环（`Host: zanhuaweb.asia` → `127.0.0.1:3001`，token 重启后现造）实测 `banContent`：`hide` 生成违规 #46（`hidden_only=1`、`token_len=32`、`appeal_status=pending`），帖子 `status=1/visibility=moderation_hidden`；`ban` 生成 #47「限制发帖1天」；`unban` 一次撤销 2 条并把帖子恢复 `public`、`pre_hide_visibility=''`。测后已删除本次自检产生的违规行与站内信，现库 `hidden_only` 记录数 0、未撤销违规 34、隐藏帖 3、未处理举报 0、未处理疑似违规 0。
+- 路由总数 **206 条 = 管理端 97 + 用户端 109**（本轮新增 `banContent` / `comments` / `pendingSummary`）。
+- 出口链路：`https://zanhua.asia/`、`https://zanhuaweb.asia/`、`http://154.201.81.86/` 均 200 且 `app.js?v=150`；`/admin.html` 200（309,399 B）含「评论管理 / 待办 / 疑似违规」；pm2 error log 无新增。
+
+### 22.8 部署记录
+- masters：`server.js 086e919731522fb7eb33eb34bd729112`（668,656 B / 15,760 行）、`app.js` 可读原文 `edbd7615ae45433732c528d3a2dba819`（823,277 B / 13,293 行）、`admin.html 93c9d48b0cb1c2d75c2d043775c6e4f4`（309,399 B / 4,969 行）。
+- `bash /root/zanhua_master/build.sh 150` → webroot：`app.js 6bd01903809a33617e93d5f0bee7b12c`（631,972 B，terser 823,277→631,972）、`server.js 086e9197…`（原文）、`admin.html 93c9d48b…`、`index.html 2b39ea42eb34bea8283f20a6366385ff`、`404.html 1381996eeda89fad26f470f0469ee908`。
+- **两次 `pm2 restart zanhua`（均单独成一条命令、绝不带 `--update-env`）**，restarts 133 → **135**；重启前后 `ZANHUA_TOKEN_SECRET` 的原值 md5 完全一致（64 字节，哈希值只登记在私有交接包，理由见上文「不写进公开仓库」）→ **无人被登出**。★为避免口径混乱，明确两种指纹算法（完整值同样只登记在私有包）：`printf '%s' "$V" | md5sum` ＝「原值」口径，历次基线都用它；`tr '\0' '\n' < /proc/PID/environ | grep '^ZANHUA_TOKEN_SECRET=' | md5sum` ＝「整行」口径，含变量名前缀与换行。**同一个密钥在两种算法下哈希值不同，别误判成密钥被换过。**
+- 回滚点：`/root/zanhua_master/_prevwebroot_20261128_092652`（v149 线上）、`_prevwebroot_20261128_093039`（v150 第一次构建），库备份 `/root/db_bak_pre150geo.db`。
+- GitHub（`vivi232/zanhua-web` main）：代码 commit `49ce46547ab4a31ea6d3502d419fe9b2384e5ef3`（`index.html` / `404.html` / `app.js`，本轮前端有改动故 `app.js` 一并重推，推后仓库与线上逐字节一致）；README 另一次提交。**仓库 tree 仍不含 `admin.html` / `server.js`**。
+- 下一轮 N=151。GitHub Pages CDN 约 10 分钟后生效。
