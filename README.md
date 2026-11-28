@@ -688,7 +688,7 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 ### 22.7 自检与线上验证
 - 离线功能测试升级为 **466 行 / 108 项断言**（`_moderation_test.js` md5 `b9e0c1e408fcd54005a017bb5c0e8c30`），在生产库 `.backup` 副本上 **PASS 108 / FAIL 0**：帖子封禁→幂等→解封全撤销、`hidden_only` 卡片格式与可申诉性、不进阶梯、不被功能拦截命中，评论 / 作业 / 作业评论 / 表白墙 / 表白墙评论五类各跑「封禁→计违规→卡片→解封→复原」（库内无真实数据时自动插自检样本并在测后删除），疑似违规只登记不 `review=1`，非法 id / 不支持类型 / 管理员内容免罚 / 永久封禁不可绕过解封。
 - 线上回环（`Host: zanhuaweb.asia` → `127.0.0.1:3001`，token 重启后现造）实测 `banContent`：`hide` 生成违规 #46（`hidden_only=1`、`token_len=32`、`appeal_status=pending`），帖子 `status=1/visibility=moderation_hidden`；`ban` 生成 #47「限制发帖1天」；`unban` 一次撤销 2 条并把帖子恢复 `public`、`pre_hide_visibility=''`。测后已删除本次自检产生的违规行与站内信，现库 `hidden_only` 记录数 0、未撤销违规 34、隐藏帖 3、未处理举报 0、未处理疑似违规 0。
-- 路由总数 **206 条 = 管理端 97 + 用户端 109**（本轮新增 `banContent` / `comments` / `pendingSummary`）。
+- 路由统计（正则扫 `BASE_PATH + "…"` 字面注册、去重后按 `/api/admin/` 前缀分桶）：**`/api/` 路由 205 条 = 管理端 96 + 用户端 109**，另有 11 条静态 / 入口路径（`/`、`/admin.html@banli`、`/app.js`、`/sw.js`、`/appeal/:token`、`/uploads/posts/:id` 等）。本轮管理端新增 `banContent` / `pendingSummary` / `comments` 三条。★口径要固定：v149 手册里写的「203 = 94 + 109」用的是同一算法，但漏了本轮之前的若干条，**以本轮这条正则的实时结果为准**，下一轮重测请照抄这段脚本（`/home/banli/rt150b.sh`，只读）。
 - 出口链路：`https://zanhua.asia/`、`https://zanhuaweb.asia/`、`http://154.201.81.86/` 均 200 且 `app.js?v=150`；`/admin.html` 200（309,399 B）含「评论管理 / 待办 / 疑似违规」；pm2 error log 无新增。
 
 ### 22.8 部署记录
