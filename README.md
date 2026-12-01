@@ -698,3 +698,66 @@ v1.5.0（N=130，抖音去水印永久直链）之后没有再逐版写文档，
 - 回滚点：`/root/zanhua_master/_prevwebroot_20261128_092652`（v149 线上）、`_prevwebroot_20261128_093039`（v150 第一次构建），库备份 `/root/db_bak_pre150geo.db`。
 - GitHub（`vivi232/zanhua-web` main）：代码 commit `49ce46547ab4a31ea6d3502d419fe9b2384e5ef3`（`index.html` / `404.html` / `app.js`，本轮前端有改动故 `app.js` 一并重推，推后仓库与线上逐字节一致）；README 另一次提交。**仓库 tree 仍不含 `admin.html` / `server.js`**。
 - 下一轮 N=151。GitHub Pages CDN 约 10 分钟后生效。
+
+
+---
+
+## 23. v151（2026-12-01）本轮变更：上课时段口径与时区根治 + 解封真正生效 + 后台三处修复 + 全站访问记录 + 去闪烁 + AdSense 可抓取性
+
+对外命名 **v1.5.4**，内部构建号 N=150 → **N=151**（缓存号 `app.js?v=151`、样式 `app.css?v=16`）。改动文件：`server.js`、`app.js`、`app.css`、`admin.html`、`index.html`、`404.html`，并新增 `robots.txt` 与带结尾换行的 `ads.txt`。
+
+### 23.1 江苏上课时段封禁（口径改对）
+- 规则改成：周一~周五 `8:00–11:30` 与 `14:00–20:30`；**周六全天不限制**；**周日只保留上午 `8:00–11:30`**（省里只免了周日下午）。
+- `holiday_dates` 表注记优先于星期：`holiday` = 全天自由，`workday` = 两个窗口都封（调休上课的周六靠它）。
+- 命中后按「永久封禁 + 拉黑该环境（uid / phone / ip / device / fp / ua）」处理，幂等。
+
+### 23.2 时间一律显式按东八区算（★不再依赖机器时区）
+新增 `BJ_OFFSET_MS` + `bjParts()`：把时间戳 `+8h` 之后统一用 `getUTC*` 拆分出年/月/日/星期/时/分，`toBeijingStr()` 也基于它。自检把这段函数原样抽出来，在 `TZ=Asia/Shanghai / UTC / America/New_York / Australia/Sydney` 四个环境下跑同一批 22 条断言，**全 PASS、fail=0**；边界（8:00 / 11:30 / 14:00 / 20:30 / 周六 / 周日下午）逐条核对。今后新代码禁止再用 `getHours()/getDay()/getDate()` 判时段。
+
+### 23.3 检测不再看登录态
+命中时段内的访问者：走注册就先建号、随即永久封禁并拉黑环境；走登录就记录该 UID 并封禁。两种情况用户端只看到顶部红色封禁横幅，其它信息不外泄。原先「已登录一律 403」的全局拦截收窄为只对写操作生效，正常浏览不受影响。
+
+### 23.4 封禁横幅重复点击
+前端新增 `zanhua_login_ban` 回放缓存：取到验证码后无论点几次登录/注册都重放同一条横幅，只有「重新获取验证码」或换号才清除；后端把 `codeCache` 的删除时机从「判封禁之前」挪到「登录成功之后」。这是**期望行为**，不是 bug。
+
+### 23.5 申诉通过 → 真的解除拉黑（并且★绝不删除任何记录）
+- 解除是纯标记：`status='disabled'` + `appeal_status='approved'` + `appeal_result='lifted'` + 在 `remark` 末尾追加「[已失效 时间｜原因]」；同一标识日后重新命中时由 `reactivateBlacklistP()` 把**同一行**改回 `active`（因为有 `UNIQUE(ban_type,value)` 索引，不复活就会静默封不回去）。
+- ★本轮揪出并修掉一个真 bug：`ban_blacklist` 表**从来没有 `appeal_result` 这一列**（历史 ALTER 列表漏了），SQLite 遇到未知列是整条 UPDATE 失败、错误又被回调吞掉，表现就是「后台点了同意解除、提示成功，但黑名单还在」。已给线上库补列（**只 ADD COLUMN，127 行一条没动**），并在 `server.js` 里补上同款容错 ALTER；同时新写一个列名一致性扫描脚本，确认没有第二处同类缺列。
+- 端到端回归（在生产库的临时副本上跑，测完删副本）：**25 项断言全过** —— 解除 5 行、总行数不变、仍在封禁中的他人来源共用 IP 不被误放、重新拉黑不产生重复行。
+
+### 23.6 后台三处修复
+- 「用户申诉」红点跳错页：待办项现在带 `page` + `anchor`，前端 `gotoPending(page, anchor)` 精确落到申诉页并高亮新增的「封禁解封申诉」卡片（同意解除 / 驳回 / 详情）。
+- 疑似违规面板空白：接口本身正常（`{"code":1,"data":{"list":[],"total":0}}`），是前端按数组直接用、又没有 `.catch`。已改为「正在加载」占位 + `Array.isArray` 归一 + `.catch` 错误文案 + 明确的空态说明。
+- 黑名单页：「删除」全部改名「解除」并加状态列（生效中 / 已解除，已解除行可一键重新拉黑），确认框文案明确写出「系统不会删除任何记录」。
+
+### 23.7 网页版「用户详情」
+新增 `GET /api/admin/userDetail?uid=`，后台用户列表每行加「详情」按钮，点开即看该账号被采集到的全部信息，不必再下载 `.zui` 包：账号本体 / 标识符与拉黑状态 / 黑名单（含已解除）/ 登录访问记录 / 游客访问记录 / 身份绑定 / 设备指纹 / 命中流水 / **共用同一标识符的其它账号** / 违规与申诉 / 帖子与评论 / IP 解析用量 / 当前是否上课时段与规则。
+
+### 23.8 每次访问都记录 + 访客用免费 IP 源
+- 前端新增 `reportRouteVisit()`：SPA 内部切页也上报一次（同页 30 秒去重），配合原有的开机 / 回前台 / 登录三个上报点，做到「每次访问都留痕」。
+- 后端 `user_visits` 新增 `geo_src` 列区分来源：**访客（未登录）只用免费接口 `ip-api.com` 解析**，写 `geo_src='free'`，**绝不消耗 CZ88 额度**；已登录走 CZ88 写 `cz88`；账号一旦注册或登录，`upgradeIpGeoOnAuth()` 会用 CZ88 把该 IP 名下的历史行整体回填升级。
+- 实测部署后新增记录：`free` 8 条 / `cz88` 7 条，其中游客行有 4 条已是 `cz88`（即登录后的回填成果）；Googlebot `66.249.64.128`、`49.90.169.159`（江苏 南京 Chinanet）等都正常落库。
+
+### 23.9 CZ88 用量
+CZ88 的接口**不返回任何额度/余额字段**（常见额度路径全部 404，错误体也不含），因此本轮改为服务端自计：`/api/admin/geoStats` 与用户详情弹窗展示 `cz88_total / free_total / 缓存条数`。真实剩余额度只能在阿里云市场「已购买的服务」里查看。
+
+### 23.10 修掉「头像 / 帖子图片一直闪」
+1. `app.css` 里页面切换关键帧不再动整体透明度（`pageSlideInRight` / `pageFadeIn` 的 `opacity` 全删，只保留位移），`page-enter-soft` 直接 `animation: none`。
+2. `goPage()` 不再把 `#app` 的透明度从 0 拉到 1，也不再为「返回」克隆整页 DOM，只做一次 180ms 的横向位移。
+3. 列表卡片（`post-card` / `card` / `feed-item` / `notify-item` / `menu-row`）的 `:active` 反馈改为只有极淡背景变化，**只有按钮类**元素保留 `scale` —— 之前手指滑动会被识别成按压，整排卡片跟着缩放，看起来就是「一滑就闪」。
+4. 信息流改为追加式更新（只新增/删除差异卡片，不整列重建），图片不会因为重建而重新解码闪白。
+
+### 23.11 AdSense
+- `index.html` 与 `404.html` 的 `<head>` 已注入 `ca-pub-3101480018553178` 的 `adsbygoogle.js` 加载脚本（后台页 `admin.html` 故意不加，不参与投放）。
+- `ads.txt` 内容 `google.com, pub-3101480018553178, DIRECT, f08c47fec0942fa0`，本轮**补上结尾换行**，源站两处（站点根目录与站点子目录）与 GitHub 仓库三份同步，实测均 `200 text/plain 59B`。
+- 新增真正的 `robots.txt`（此前 `/robots.txt` 返回的是 SPA 页面，`text/html`）：全站放行、只屏蔽 `/admin.html` 与 `/api/`，并显式 Allow `Googlebot` / `Googlebot-Image` / `Mediapartners-Google` / `AdsBot-Google` / `AdsBot-Google-Mobile`。
+- `canonical` 与 `og:url` 从裸 IP 改为 `https://zanhua.asia/`。
+- **为什么 AdSense 还提示「ads.txt 未找到」**：文件本身一个月来一直是正确的 `200 text/plain`，但服务器 14 天日志里 **AdsBot-Google / Mediapartners-Google 命中次数为 0** —— 也就是说 Google 还没来重爬，属于对端审核队列滞后，不是站点侧损坏。要加速只能在 AdSense 后台手动点「检查是否更新」，通常需要数天到一个月。
+- ★另一个发现：`zanhuaweb.asia`（走 Cloudflare 的那个域名）上的 `/robots.txt` 会被 Cloudflare 边缘**改写成它自己的默认 content-signals 文件**（约 2.6KB），并不是我们部署的那份 669B；如果希望这个域名也按我们的规则走，需要到 Cloudflare 控制台关闭 robots.txt 改写。主域名 `zanhua.asia` 走 GitHub Pages，不受影响，推送后已实测 `200 text/plain 669B`。
+
+### 23.12 部署与验证小结
+- 构建 `bash build.sh 151`；`pm2 restart zanhua` 共 3 次（**每次单独成命令、都不加 `--update-env`**），重启前后 `ZANHUA_TOKEN_SECRET` 的 md5 与 `/root/.pm2/dump.pm2` 完全一致 → **本轮没有任何用户被登出**。
+- 内容处置回归（v150 那份 108 项断言，本轮补齐了时间函数依赖后重跑）**PASS 108 / FAIL 0**；解封专项 **PASS 25 / FAIL 0**；`pragma integrity_check` = ok。
+- 路由口径（同一脚本重算）：字面注册 220 条，去重后 `/api/` 207 条 = 管理端 98 + 用户端 109，另有 11 条静态/入口路径；本轮新增 `GET /api/admin/userDetail`、`GET /api/admin/geoStats`。
+- GitHub 一次推 6 件（`index.html / 404.html / app.js / app.css / robots.txt / ads.txt`），推后逐字节校验仓库与线上一致；`admin.html`、`server.js` 仍然绝不进仓。
+- 下一轮 N=152。GitHub Pages CDN 约 10 分钟后全网生效。
