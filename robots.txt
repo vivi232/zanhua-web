@@ -1,0 +1,30 @@
+# 赞话 zanhua.asia —— 爬虫规则
+# 说明：全站允许抓取（含 AdSense 审核所需的页面与 ads.txt），
+# 只屏蔽后台页面与内部接口，避免管理员页面被收录。
+
+User-agent: *
+Allow: /
+Disallow: /admin.html
+Disallow: /zanhua/admin.html
+Disallow: /api/
+Disallow: /zanhua/api/
+
+# --- Google 搜索 ---
+User-agent: Googlebot
+Allow: /
+
+User-agent: Googlebot-Image
+Allow: /
+
+# --- AdSense / 广告抓取（务必放行，否则广告与 ads.txt 校验会被跳过）---
+User-agent: Mediapartners-Google
+Allow: /
+
+User-agent: AdsBot-Google
+Allow: /
+
+User-agent: AdsBot-Google-Mobile
+Allow: /
+
+User-agent: Google-AdSense-Fetcher
+Allow: /

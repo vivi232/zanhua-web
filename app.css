@@ -1775,23 +1775,27 @@
 
         #app {
     }
+    /* ★v151：页面切换动画不再改变整体透明度。
+       原来 pageSlideInRight from opacity:.4 / pageFadeIn from opacity:0 会让整页（头像、帖子图片）
+       在每次切换时先变暗再变亮 = 用户看到的"一直在那边闪"。现在只保留位移，且软淡入直接关闭。 */
     @keyframes pageSlideInRight {
-      from { transform: translateX(100%); opacity: 0.4; }
-      to   { transform: translateX(0);    opacity: 1; }
+      from { transform: translateX(28px); }
+      to   { transform: translateX(0); }
     }
     @keyframes pageSlideOutRight {
-      from { transform: translateX(0);    opacity: 1; }
-      to   { transform: translateX(100%); opacity: 0; }
+      from { transform: translateX(0); }
+      to   { transform: translateX(100%); }
     }
     @keyframes pageFadeIn {
-      from { opacity: 0; transform: translateY(8px); }
-      to   { opacity: 1; transform: translateY(0); }
+      from { transform: translateY(6px); }
+      to   { transform: translateY(0); }
     }
     .page-enter {
-      animation: pageSlideInRight 280ms var(--ease-out) backwards;
+      animation: pageSlideInRight 240ms var(--ease-out) backwards;
+      will-change: transform;
     }
     .page-enter-soft {
-      animation: pageFadeIn 220ms var(--ease-out) backwards;
+      animation: none;
     }
 
         #tabbar-container {
@@ -1814,12 +1818,20 @@
     .create-setting-item, .create-locations span,
     .post-card, .feed-item, .notify-item, .menu-row,
     .dialog-modal-content .modal-item {
-      transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out), opacity 120ms var(--ease-out);
+      transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
       -webkit-tap-highlight-color: transparent;
     }
-    .card:active, .modal-item:active, .action-item:active,
-    .create-setting-item:active, .create-locations span:active,
-    .post-card:active, .feed-item:active, .notify-item:active, .menu-row:active {
+    /* ★v151：手指在列表卡片上滑动时浏览器同样会触发 :active，
+       原来的 scale(0.97)+opacity:.85 会让头像和帖子图片随滚动"一直闪"。
+       大卡片改为只轻微压暗背景，不做缩放和透明度变化。 */
+    .post-card:active, .card:active, .feed-item:active,
+    .notify-item:active, .menu-row:active {
+      transform: none;
+      opacity: 1;
+      background-color: rgba(0, 0, 0, 0.025);
+    }
+    .modal-item:active, .create-setting-item:active, .create-locations span:active,
+    .action-item:active, .dialog-modal-content .modal-item:active {
       transform: scale(0.97);
       opacity: 0.85;
     }
