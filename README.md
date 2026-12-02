@@ -808,3 +808,72 @@ CZ88 的接口**不返回任何额度/余额字段**（常见额度路径全部 
 - 路由口径与部署前那次统计逐字相同：**字面注册 222、去重 221、`/api/` 208 = 管理端 99 + 用户端 109、静态与入口 13** → 本轮零新增路由、零删除。
 - GitHub 分两次提交：一次推 7 件静态文件（含新增 `admin/index.html`）并逐字节校验仓库与线上一致，一次追加本 README 章节；`admin.html`、`server.js` 仍然不在仓库树里。
 - 下一轮 N=153。GitHub Pages CDN 约 10 分钟后生效。
+
+## 25. v153（2026-12-02）本轮变更：给 `zanhua.asia` 造出**真实可收录的页面** + AdSense「未找到」根因定位
+
+站主本轮提了两件事：①AdSense 一直显示「未找到」，上一次抓取是 11-18；②以前搜索引擎收录过 `zanhuaweb.asia` 和裸 IP，但**从来不收 `zanhua.asia`**，做完迁移操作后旧结果消失了、新域名还是不收。两件事查下去是同一批根因。
+
+> 时间线更正：之前文档里写的「10-07 由 AI 完成」是站主凭记忆给的**虚构日期**，不能当证据。可核实的只有两个时刻：GitHub Pages 上 `ads.txt` 的文件 inode/提交时间是 **2026-09-13**，源站 `/var/www/html/zanhua/ads.txt` 落地时间是 **2026-11-30 21:54**（当时留了 `ads.txt.bak151_20261130_215457`）。后面所有判断都以服务器上的实际时间为准。
+
+### 25.1 先说 AdSense：文件从来没坏，坏的是「抓取那一刻站点的身份」
+
+- 文件本身是对的：`google.com, pub-3101480018553178, DIRECT, f08c47fec0942fa0`，**59 字节、无 BOM、仅 LF、`text/plain`**，从 2026-09-13 起就在 Pages 上，2026-11-30 起源站也有一份。这条记录语法合法、指向的 pub id 与站内 `ca-pub-3101480018553178` 一致。
+- 那为什么「未找到」？Google 抓 ads.txt 时是按**站点身份**去取的，而当时 `zanhua.asia` 首页的 `<link rel="canonical">` 写的是裸 IP `https://154.201.81.86/…`，等于告诉 Google「这个站真正的家在 IP 上」，于是它去 IP 那份上校验，而源站那份 11-30 才有。canonical 归一到域名是 v151（11-30）做的，AdSense 那次判定是 11-18 —— **判定比修复早 12 天，结论是过期的，不是现在还坏**。
+- 另外要承认一个我自己的错误结论：上一轮我说「nginx 14 天日志里 AdsBot 命中 0 次」，这条**不能**证明 Google 没来抓过 —— `zanhua.asia` 走 GitHub Pages，那些请求根本不经过我们的 nginx，日志里没有是正常的。
+- 所以站主侧只剩一个动作：**在 AdSense 后台点「检查更新 / Check site」**，让它重新抓一次。文件侧已经全部就绪，不需要再改代码。
+
+### 25.2 收录为什么一直是零：GitHub Pages 的三条硬性质
+
+1. Pages **只认真实存在的文件**：没有对应文件的路径一律回真实 404 状态码（哪怕 `404.html` 里是完整站点壳）。实测 `https://zanhua.asia/no-such-page-xyz` → `404 text/html 18005B`。
+2. 站内是 **hash 路由**：`goPage()` 只做 `history.pushState(…, "#"+page)`，所以整站在爬虫眼里只有 `/` 这一个 URL，没有可抓的二级页面。
+3. 壳里 **`<a href>` 数量为 0**、没有 `<meta name="description">`、`og:description` 还是占位的「示例示例示例」，内容全靠 JS 跨源 `POST` 到源站取 —— 而 Pages 对 POST 直接回 `405 Not Allowed`。
+
+结论：爬虫在 `zanhua.asia` 上能读到的永远是一个 18KB 的空壳，正文一个字都没有。旧域名和裸 IP 之所以被收过，是因为它们指向源站 Express（`server.js:16241` 的兜底把任何 GET 都回壳，但那些历史 URL 曾被抓过）；而 canonical 把整站身份搬到 IP 之后，域名本身从没积累过可收录的内容。站主的迁移操作让旧 URL 被摘掉，新域名又没有东西承接 —— **净可见度归零，正好就是他看到的现象**。
+
+### 25.3 本轮做法（站主选定「方案 A」：只发布站点级页面）
+
+新增构建期生成器 **`masters/seo_pages.js`**（约 420 行，纯只读），一次产出 7 个文件：
+
+| 产物 | 内容 | 来源 |
+|---|---|---|
+| `about/index.html` | 站点定位、邀请码注册、统计卡片、能做什么、内容安全怎么做、未成年人、技术与访问、广告投放说明、联系方式 | 手写口径 + **真库统计**（只读） |
+| `topics/index.html` | 话题广场（话题名 + 内容数） | `topics` 表，取 `MAX(post_count, 实际关联数)` |
+| `rules/index.html` | 《用户服务协议》全文 | 站内 `_AGREE_TEXT_SERVICE`（10,368 字） |
+| `privacy/index.html` | 《用户隐私政策》全文 | 站内 `_AGREE_TEXT_PRIVACY`（13,468 字） |
+| `minor/index.html` | 《未成年人（含儿童）隐私政策》全文 | 站内 `_AGREE_TEXT_MINOR`（13,206 字） |
+| `sitemap.xml` | 恰好 6 条 `<loc>`：`/` + 上面 5 页，带 lastmod/changefreq | — |
+| `robots.txt` | `Sitemap:` 行 + Googlebot / bingbot / Baiduspider / Sogou / 360Spider / 四类 AdSense 抓取各自分段；仍 `Disallow` `/api/`、`/admin.html`、`/zanhua/uploads/` | — |
+
+关键口径：
+
+- **法务正文不重写**，直接从 `app.js` 的模板字面量里按反引号配对取出，构建时校验「含 `${}` / 含 `<script>` / 含 `onclick` 就拒绝发布」。实测三段文本 0 个 `onclick`、0 个 `<script>`、0 个 `${}`，所以是站内文本的逐字副本。
+- **绝不出用户内容**：不生成任何帖子 / 表白 / 作业详情页，也不生成指向它们的链接。校园社区的内容一旦进了搜索引擎就会被永久检索、截图外传，这是站主明确要的边界（「只对站点级页面做收录」）。生成器末尾的自检会把 `postDetail|topicDetail|userConfessions|/uploads/posts`、裸 IP、后台隐藏入口、疑似机密列为失败项，命中就 `exit 2`。
+- 动态数据一律 HTML 转义。注入用例（话题名写成 `<img src=x onerror=alert(1)>` 和 `" onclick="evil()"`）在真库副本上验证：输出只剩 `&lt;img …&gt;` / `&quot; onclick=&quot;…`，无可执行标签、无活属性。
+- 首页壳改成 `index,follow` + 真实 `description` + `og:description`（不再是「示例示例示例」），`og:image` 归一到域名；**404 壳改成 `noindex,follow` 并删掉 canonical**（404 不该抢任何身份）。
+- `about/ rules/ privacy/ minor/ topics/` 五个目录名加进前端保留段（`index.html` / `404.html` 的 `_RESERVED`、`app.js` 的 `_RESERVED_SEGS`），否则在源站上访问 `/about/` 会被当成部署前缀去加载 `/about/app.js` 而白屏。保留段只是「不当前缀」，`/zanhua` 这类真前缀不受影响。
+- **有一处我上一轮的提议是错的，这轮按实测改了回来**：首页里那 4 个指向裸 IP 的 `/static/…` 与字体引用**不能**归一到 `zanhua.asia` —— Pages 上没有 `/static/` 目录，改了会当场把 Font Awesome、字体和一键登录 SDK 打挂。所以 `index.html` 里仍保留 4 处裸 IP 的静态资源引用，只把 `og:image`、canonical 这类**身份类**字段归一到域名。
+
+### 25.4 构建接入与部署
+
+`build.sh` 里新增 SEO 段（`bash /root/zanhua_master/build.sh 153`）：生成到 `masters/_seo_<VER>`，再把 `robots.txt` 同步到 `/var/www/html/zanhua/robots.txt` 与 `/var/www/html/robots.txt`，`ads.txt` 以 masters 基线落一次，保证仓库 / 线上 / masters 三处一致。生成失败只 `WARN`、沿用线上原文件，**不覆盖、不删除**。
+
+- 部署前把被替换的母本和两份线上 `robots.txt` 全量备份进 `_bak153_20261202_223722/`，构建自身又留了 `_prevwebroot_20261202_223724/`。本轮**没有删除任何文件**。
+- **`server.js` 一个字都没改**（webroot 与 masters 都是 `2c2793b3419b…`，前后一致），所以**没有执行 `pm2 restart`**：pid 仍是 **3196235**、restarts 仍是 **138**，进程环境里 `ZANHUA_TOKEN_SECRET` 的原值逐字节未变（值与校验和只记在私有交接包里，不写进公开仓库）→ **本轮零人登出**。
+- 产物：母本 `app.js` 831,082B → terser 634,430B，`index.html 18,218B`、`404.html 18,005B`、`robots.txt 1,290B`、`sitemap.xml 917B`、五页 7,290 / 3,948 / 21,828 / 25,892 / 27,836B。
+- GitHub 提交 `47c916bb6586…`：13 个路径（5 静态页 + sitemap + robots + ads + index + 404 + app.js + app.css + `admin/index.html`）逐字节回读与线上一致；仓库树共 27 条，**仍然没有 `admin.html`、没有 `server.js`**；机密扫描 CLEAN。
+
+### 25.5 验证
+
+- Pages 侧从服务器真实公网出口实测（权威视角：`zanhua.asia CNAME → vivi232.github.io → 185.199.108-111.153`）：`/about/ /topics/ /rules/ /privacy/ /minor/` 全部 **200 text/html**、字节数与构建产物逐一对齐；`/sitemap.xml` 200 application/xml；`/robots.txt` 200 text/plain 且首行是本站规则、末行是 `Sitemap:`；`/ads.txt` 200 text/plain 59B；`/admin` 与 `/admin/` 200 首页壳（18,219B）；随机路径仍是 404 + `noindex,follow`。
+- 源站侧 `banli.site` 的 `/topics/ /about/ /rules/ /privacy/ /minor/ /admin /zanhua/topics/` 七条全部 200 返回首页壳并带 `app.js?v=153` 与 `_RESERVED` 判定 → 保留段生效、**不白屏**；`GET /api/topics` 仍 200，接口未受影响。
+- 专项自检 **`_seo_test153.js`：PASS 135 / FAIL 0**（生成器退出码、7 产物齐全、逐页 canonical/robots/description/内链/无裸IP/无后台入口/无机密、法务正文中段指纹与站内一致、统计数字与真库一致、sitemap 恰好 6 条且全在本域名、robots 十类爬虫齐备、注入转义、两次运行逐字节幂等、生成器无任何删除 API 且只读、壳文件与 app.js 口径、ads.txt 完整性）。
+- 回归全绿：疑似违规 **77 / 0**、@ 提及 **16 / 0**、前后端链路 **19 / 0**、上一轮基线 **108 / 0** 与 **25 / 0**。生产库 `content_suspects` 仍 0 行、`user_violations` 仍 42 行、`users 171 / posts 46` 与部署前一致（本轮不改任何数据）。
+- ★改了一处测试断言：`_suspect_test152.js` 原来写死匹配 `toLowerCase() === "admin"`，v153 把它并进了 `_RESERVED_SEGS` 数组，断言改成**两种写法都算通过**（语义未变：admin 仍是保留路径）。
+
+### 25.6 还剩三件事只能站主自己点（都不是代码问题）
+
+1. **AdSense 后台点「检查更新」**，让它按现在的域名身份重抓一次 ads.txt；11-18 那条「未找到」已经过期。
+2. **去 Google Search Console / Bing Webmaster / 百度搜索资源平台各建一个 `zanhua.asia` 资源并提交 `https://zanhua.asia/sitemap.xml`**。新域名没有任何历史权重，光有文件不提交，收录会非常慢。
+3. **Cloudflare 侧：`zanhuaweb.asia` 的 robots.txt 被改写了** —— 实测现在返回 **20,894 字节**的「AI 抓取内容信号」文本，而不是我们的 1,290 字节（`zanhua.asia` 直连 Pages，不受影响）。要去 CF 控制台把 robots.txt 改写 / AI 审计那类托管规则关掉，否则旧域名上挂着的爬虫规则永远是我们的。另外 `www.banli.site` 的 Let's Encrypt 证书里没有 www 的 SAN（`CN = banli.site`），要走 https 得补 SAN。
+
+下一轮 N=154。GitHub Pages CDN 约 10 分钟后生效。
