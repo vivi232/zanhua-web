@@ -14,16 +14,19 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <link rel="icon" type="image/webp" href="/zanhua_icon.webp">
   <meta property="og:title" content="赞话 - 年轻人的分享社区">
-  <meta property="og:description" content="示例示例示例">
-  <meta property="og:image" content="https://154.201.81.86/zanhua/zanhua_icon.webp">
+  <meta property="og:description" content="赞话是一个面向校园与年轻人的图文、视频分享社区，提供话题聚合、表白墙、作业互助、私信与邀请制注册。">
+  <meta property="og:image" content="https://zanhua.asia/zanhua_icon.webp">
   <meta property="og:image:type" content="image/webp">
   <meta property="og:url" content="https://zanhua.asia/">
   <meta property="og:type" content="website">
   <link rel="canonical" href="https://zanhua.asia/">
+  <meta name="description" content="赞话是一个面向校园与年轻人的图文、视频分享社区，提供话题聚合、表白墙、作业互助、私信与邀请制注册。">
+  <meta name="robots" content="index,follow">
   <title>赞话</title>
   <script>(function() {
   var _segs = window.location.pathname.split("/").filter(Boolean);
   var _pf = "";
+  var _RESERVED = ["admin", "about", "rules", "privacy", "minor", "topics", "ads.txt", "robots.txt", "sitemap.xml"];
   var _host = location.hostname;
   var _top = _host === "zanhua.asia" || _host === "www.zanhua.asia" || _host === "vivi232.github.io";
   if (_segs.length) {
@@ -34,8 +37,9 @@
       // bare invite code path like /ZHBBQ001
       try { localStorage.setItem("zanhua_invite_code", _s0); } catch (e) {}
       _pf = "";
-    } else if (_s0.toLowerCase() === "admin") {
+    } else if (_RESERVED.indexOf(_s0.toLowerCase()) >= 0) {
       // ★v152：/admin 一律当普通首页路径，不再被当成部署前缀（否则 /admin 会去加载 /admin/app.js 而白屏）
+      // ★v153：about/rules/privacy/minor/topics 是 Pages 上的真实静态页目录，同样不能被当成部署前缀
       _pf = "";
     } else {
       _pf = _top ? "" : _s0;
@@ -375,7 +379,7 @@ if ("serviceWorker" in navigator) {
   </div>
   <script>(function() {
   var s = document.createElement("script");
-  s.src = window.__BASE + "/app.js?v=152";
+  s.src = window.__BASE + "/app.js?v=153";
   document.body.appendChild(s);
 })();
 </script>

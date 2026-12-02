@@ -1,19 +1,48 @@
 # 赞话 zanhua.asia —— 爬虫规则
-# 说明：全站允许抓取（含 AdSense 审核所需的页面与 ads.txt），
-# 只屏蔽后台页面与内部接口，避免管理员页面被收录。
+# 全站允许抓取；只屏蔽后台路径与内部接口。
+# ★v153：新增 Sitemap 指向站级静态页清单；静态页目录显式放行。
+# 注意：站内正文由客户端渲染，搜索引擎能稳定读到的公开内容是 /about/ /rules/
+#   /privacy/ /minor/ /topics/ 这几个静态页（见 sitemap.xml）。
 
 User-agent: *
-Allow: /
+Allow: /about/
+Allow: /rules/
+Allow: /privacy/
+Allow: /minor/
+Allow: /topics/
+Allow: /ads.txt
+Allow: /robots.txt
+Allow: /sitemap.xml
 Disallow: /admin.html
 Disallow: /zanhua/admin.html
 Disallow: /api/
 Disallow: /zanhua/api/
+Disallow: /zanhua/uploads/
 
 # --- Google 搜索 ---
 User-agent: Googlebot
 Allow: /
 
 User-agent: Googlebot-Image
+Allow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+# --- Bing / 搜狗 / 360 / 百度 ---
+User-agent: bingbot
+Allow: /
+
+User-agent: Sogou web spider
+Allow: /
+
+User-agent: 360Spider
+Allow: /
+
+User-agent: Baiduspider
+Allow: /
+
+User-agent: Baiduspider-image
 Allow: /
 
 # --- AdSense / 广告抓取（务必放行，否则广告与 ads.txt 校验会被跳过）---
@@ -28,3 +57,5 @@ Allow: /
 
 User-agent: Google-AdSense-Fetcher
 Allow: /
+
+Sitemap: https://zanhua.asia/sitemap.xml
