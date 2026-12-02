@@ -34,6 +34,9 @@
       // bare invite code path like /ZHBBQ001
       try { localStorage.setItem("zanhua_invite_code", _s0); } catch (e) {}
       _pf = "";
+    } else if (_s0.toLowerCase() === "admin") {
+      // ★v152：/admin 一律当普通首页路径，不再被当成部署前缀（否则 /admin 会去加载 /admin/app.js 而白屏）
+      _pf = "";
     } else {
       _pf = _top ? "" : _s0;
     }
@@ -372,7 +375,7 @@ if ("serviceWorker" in navigator) {
   </div>
   <script>(function() {
   var s = document.createElement("script");
-  s.src = window.__BASE + "/app.js?v=151";
+  s.src = window.__BASE + "/app.js?v=152";
   document.body.appendChild(s);
 })();
 </script>
