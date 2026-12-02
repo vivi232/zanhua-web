@@ -761,3 +761,50 @@ CZ88 的接口**不返回任何额度/余额字段**（常见额度路径全部 
 - 路由口径（同一脚本重算）：字面注册 220 条，去重后 `/api/` 207 条 = 管理端 98 + 用户端 109，另有 11 条静态/入口路径；本轮新增 `GET /api/admin/userDetail`、`GET /api/admin/geoStats`。
 - GitHub 一次推 6 件（`index.html / 404.html / app.js / app.css / robots.txt / ads.txt`），推后逐字节校验仓库与线上一致；`admin.html`、`server.js` 仍然绝不进仓。
 - 下一轮 N=152。GitHub Pages CDN 约 10 分钟后全网生效。
+
+
+---
+
+## 24. v152（2026-12-02）本轮变更：`/admin` 不再通向后台 + 站外引流/辱骂攻击只登记疑似违规 + 发帖 @ 人不露 UID
+
+对外命名 **v1.5.5**，内部构建号 N=151 → **N=152**（缓存号 `app.js?v=152`、样式 `app.css?v=16` 不变）。改动文件：`server.js`、`app.js`、`index.html`、`404.html`，并在 Pages 仓**新增 `admin/index.html`**；`admin.html`、`app.css`、`sw.js` 本轮零改动。★本轮**没有新增或删除任何路由**，也没有执行任何删除操作。
+
+### 24.1 需求一：`/admin` 打开必须是网站首页
+站主原话：「https://zanhua.asia/admin 禁止通过这个页面进入后台。打开这个页面依旧是网站首页。」
+
+- 根因有两层。① `server.js` 里原本有两条页面路由把后台文件直接发出去：`app.get(BASE_PATH + "/admin")` 与 `app.get(BASE_PATH + "/admin.html")` → `res.sendFile(admin.html)`；而 Express 默认是**非严格路由 + 大小写不敏感**，所以 `/admin/`、`/ADMIN`、`/AdMiN/` 都会命中同一条路由。② 保护后台的 Host 闸门原先用 `req.url === "/admin.html"` 这种**严格相等**判断，带 `/zanhua` 前缀或尾斜杠的变体（例如 `/zanhua/admin/`）根本不进闸门 —— 这是上一轮复核时实测到的洞，本轮一并堵掉。
+- 修法只动两处：页面路由改为 `app.get([ BASE_PATH + "/admin", BASE_PATH + "/admin.html" ], … res.sendFile(index.html))`，一条路由同时覆盖 `/admin`、`/admin.html` 及其全部大小写/尾斜杠/前缀变体，回到普通首页壳；闸门改成先归一化（去 query、去尾斜杠、转小写）再判断，**只对 `/api/admin*` 生效**，非白名单 Host 命中 API 时返回 `{"code":0,"msg":"请使用zanhuaweb.asia/zanhua/访问管理员后台"}`。
+- 前端壳同步：`index.html` / `404.html` 里计算 `__BASE` 的内联引导、以及 `app.js` 的 `_pathFirst()`，都把 `admin` 列为**保留路径**（`toLowerCase() === "admin"` → 前缀取空）。不改这里的话，`/admin` 会去请求 `/admin/app.js`，首页壳直接白屏。
+- 后台入口本身没动：`admin.html` 文件、隐藏入口 `admin.html@banli` 路由、`ADMIN_HOSTS` 白名单、`BANLI` 与 `X-Admin-Via` 逻辑一字未改，实测 `200 / 329,353B / <title>赞话管理后台</title>`。★`admin.html` 与 `server.js` 依然绝不进本仓。
+- 本仓是 GitHub Pages，`zanhua.asia` 的页面由 Pages 提供，因此新增 `admin/index.html`（首页壳副本，仅把图标引用改成根绝对路径），让 `https://zanhua.asia/admin` 成为真正的 **200 首页**（此前是 404 状态码 + 我们的 404 壳）。
+- 线上实测（部署后）：`/admin`、`/admin/`、`/ADMIN`、`/AdMiN/`、`/admin.html`、`/zanhua/admin.html`、`/zanhua/admin/` 在回源域名、服务器 IP 的 `/zanhua/*`、备用域名的 `/zanhua/*`、以及 `127.0.0.1:3001` 直连上全部 `200 / 17,611B / <title>赞话</title>`，页面内「赞话管理后台」出现 0 次；webroot 里的历史 `admin.html.bak` 之类副本同样不再可达（SPA 兜底返回首页）。后台 API 未受影响：合法 token 下 `stats / suspects / violations` 均 `code=1`，无 token 与伪造 token 均 `{"code":0,"msg":"无权限"}`，非法 Host + 合法 token 仍被闸门挡下。
+
+### 24.2 需求二：阿里云命中「站外引流 / 辱骂攻击」全部归到疑似违规
+站主原话：「阿里云内容安全检测到站外引流或者辱骂攻击的全部归到疑似违规里，已经判定的就不要动了。」
+
+- 新增软标签判定：`SOFT_SUSPECT_KEYWORDS`（引流 / 广告 / 推广 / 辱骂 / 侮辱 / 攻击 / 冒犯 / 歧视 / 骚扰）+ `isSoftSuspectLabel()`。命中标签取自线上真实返回值，例如 `疑似站外引流`、`疑似引流广告号`、`疑似攻击辱骂内容`、`辱骂攻击`、`疑似二维码内容`。
+- 两个插入点都必须排在原有「高危直接处置」之前：`checkContentSafety()` 的 `RiskLevel==="high"` 分支与 `checkImageSafety()` 的 `high` 分支（图片这处要放在发拦截提示之前，否则作者仍会收到「图片因涉嫌…已被拦截」的系统消息）。命中软标签时返回 `{pass:true, suspect:true}`，12 个调用点（帖子、评论、私信、表白、表白评论、作业、作业评论、昵称、简介、头像、视频抽帧、广告位）于是统一走 `enqueueSuspect()` 登记，**不再** `pass:false + delayed:true`，也就不会把内容置为 `moderation_hidden`、不会写 `user_violations`、不会拦图。
+- 边界保持不动：色情低俗 / 涉政 / 暴恐 / 违法违禁等真高危仍然是自动处置；`RiskLevel=medium` 的既有登记逻辑不变；本地敏感词库的即时拦截不在本轮口径内（站主指的是阿里云检测）。
+- **不做任何历史回填**：库里 `content_suspects` 部署前后都是 0 行；`user_violations` 42 行原封不动（其中广告引流 6 条、不良冒犯 2 条，申诉状态 approved 4 / pending 31 / revoked 7）。本轮只影响此后新产生的检测结果。
+
+### 24.3 「已经判定的就不要动了」的两道护栏（以及顺带修掉的一个真 bug）
+- `enqueueSuspect()` 依旧只做 INSERT，绝不 UPDATE / DELETE 任何历史行；管理员已判定的 `resolved=1` 记录（`resolve_action / handle_note / handled_by / create_time`）在测试里被逐字段比对，一字未变。
+- 护栏①：同 `user_id + content_type + content_id + violation_reason` 已存在 `resolved=0` 的待复核行 → 不再重复登记（避免同一条内容被反复检测刷满队列）。
+- 护栏②：该内容在 `user_violations` 里已经挂着**未被撤销**（`appeal_status IS NULL OR NOT IN ('revoked')`）的处置记录 → 说明「已经判定过」，不再另起一条疑似违规；若处置后来被撤销，则允许重新登记。昵称 / 简介这类没有内容主键（`content_id=0`）的条目跳过护栏②，只走护栏①。
+- ★写测试时发现一个会让护栏①形同虚设的类型坑：`content_suspects.content_id` 是 **INTEGER** 列，而传进来的内容 id 是纯数字**字符串**，`COALESCE(content_id,0)=?` 用整数去和绑定字符串比较在 SQLite 里**永远不相等**（函数表达式不会继承列亲和性）。已改成两侧统一 `CAST(... AS TEXT)` 再比，并把这条断言固化进测试。
+
+### 24.4 需求三：发帖 @ 人只显示昵称，不显示 UID
+站主原话：「发布帖子的时候艾特用户。会出现那种显示的UID模式。我想要的是那种富文本的样式，用户端只能看得到艾特后面跟用户姓名、用户昵称，然后一个空格……系统中记录的还是那种带 UID 的格式。」
+
+- 现象根因：选人后 `insertAtUser()` 直接把 `@[uid]昵称 ` 写进正文输入框，而输入框是 `textarea`，没有富文本，所以用户看得见 UID。展示侧其实早就是富文本（`post-at-tag` 样式 + `/@\[(\d+)\]([^\s\[\]<]{1,30})/g` 渲染成可点击的 @标签），只有「正在编辑」这一段露馅。
+- 做法（在不引入富文本编辑器的前提下做到所见即所得）：新增 `pendingAtUsers` 暂存 + `resetAtPickState()` + `materializeAtTokens()`；选人时输入框里只写 **`@昵称` 加一个空格**，真正的 uid 记在暂存列表里；提交时才把每一处 `@昵称` 还原成 `@[uid]昵称` 交给后端。替换只在「后面紧跟空白或行尾」时发生，避免误伤更长的同前缀词；如果用户把这段删掉了，就不再算作提及；一次 @ 多个人也支持。进入发布页和发布成功后各清一次暂存，防止上一帖的选择串到下一帖。
+- ★入库格式与服务端校验完全没改：仍然是 `@[uid]昵称 ` 这种带 UID 的令牌，服务端照旧用 `/@\[(\d+)\]([^\s\[\]]{1,30})/g` 解析出被 @ 的人并发通知，并且校验 `users.nickname === 令牌里的昵称`，不一致就把令牌降级成纯文本 `@昵称`（防止手改 UID 冒充他人）。这条安全网也正好兜住同名昵称带来的歧义。
+- 回归：把母本 `app.js` 的真实函数抽出来跑 **16 项全 PASS**；再把 `server.js` 里**原样 32 行** mention 校验片段抽出来（只把数据库换成假库）与前端串成一条完整链路，**19 项全 PASS** —— 覆盖「编辑器无 UID → 提交还原令牌 → 服务端入库保留且解析出 uid → 昵称不符降级 → 重置后不串贴」。
+
+### 24.5 部署与验证小结
+- 构建 `bash build.sh 152`（母本 `app.js` 830,574B → terser 634,338B）→ webroot：`server.js 2c2793b3…`（16,275 行 / 696,737B 原文）、`app.js c3d00bc1…`、`index.html d7707366…`、`404.html 9bd2c3af…`；`admin.html`、`app.css`、`sw.js` 与上一轮逐字节一致。HTML 的 `admin` 保留路径分支在构建后单独同步，不需要重启（页面是 `res.sendFile` 每次读盘）。
+- **`pm2 restart zanhua` 只执行 1 次**（单独一条命令、**不带 `--update-env`**），restarts 137 → **138**；重启前后 `ZANHUA_TOKEN_SECRET` 原值 md5 与 `/root/.pm2/dump.pm2` 完全一致 → **本轮没有任何用户被登出**。
+- 测试全绿：疑似违规专项 **PASS 77 / FAIL 0**、@ 提及 **16 / 0**、前后端链路 **19 / 0**；上一轮两份基线复跑仍 **PASS 108 / FAIL 0** 与 **PASS 25 / FAIL 0**。所有测试都在生产库的临时副本上运行（脚本硬性要求副本位于 `/tmp`，绝不连生产库写）。
+- 路由口径与部署前那次统计逐字相同：**字面注册 222、去重 221、`/api/` 208 = 管理端 99 + 用户端 109、静态与入口 13** → 本轮零新增路由、零删除。
+- GitHub 分两次提交：一次推 7 件静态文件（含新增 `admin/index.html`）并逐字节校验仓库与线上一致，一次追加本 README 章节；`admin.html`、`server.js` 仍然不在仓库树里。
+- 下一轮 N=153。GitHub Pages CDN 约 10 分钟后生效。
