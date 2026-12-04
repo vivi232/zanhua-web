@@ -160,6 +160,12 @@
       padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
       border-top: 0.5px solid var(--color-border);
       z-index: 100;
+      /* ★v155：底栏是 position:fixed，滚动时浏览器会把它连同里面的内联 SVG 描边
+         逐帧重新栅格化，1.9 的线宽每次落在不同亚像素网格上 = 「图标一直在抖」。
+         提升成独立合成层后，滚动只做整层位移，描边相位不再每帧变化。 */
+      transform: translateZ(0);
+      will-change: transform;
+      backface-visibility: hidden;
     }
     .tab-item {
       flex: 1;
@@ -1284,6 +1290,9 @@
     }
     .tab-icon svg {
       display: block;
+      /* ★v155：shape-rendering 默认 auto，Chrome 会把描边自动吸附到设备像素网格，
+         亚像素相位一变就在两档灰度之间跳；固定成 geometricPrecision 后线宽稳定。 */
+      shape-rendering: geometricPrecision;
     }
     @keyframes spin {
       from { transform: rotate(0deg); }
@@ -1814,11 +1823,16 @@
       animation: tabbarFadeIn 250ms var(--ease-out);
     }
 
-        .card, .modal-item, .action-item, .tab-item,
+        .card, .modal-item, .action-item,
     .create-setting-item, .create-locations span,
     .post-card, .feed-item, .notify-item, .menu-row,
     .dialog-modal-content .modal-item {
       transition: transform 120ms var(--ease-out), background-color 120ms var(--ease-out);
+      -webkit-tap-highlight-color: transparent;
+    }
+    /* ★v155：底栏四个 tab 不再参与 transform 过渡（原因见下面 .tab-item:active）。 */
+    .tab-item {
+      transition: background-color 120ms var(--ease-out);
       -webkit-tap-highlight-color: transparent;
     }
     /* ★v151：手指在列表卡片上滑动时浏览器同样会触发 :active，
@@ -1835,8 +1849,19 @@
       transform: scale(0.97);
       opacity: 0.85;
     }
+    /* ★v155：手指按在底栏上滑动时浏览器同样会保持 :active，
+       原来的 scale(0.9) 让四个图标随滚动缩放再回弹 = 用户说的「一直在抖」
+       （与 v151 修掉的卡片头像闪烁是同一类问题，当时底栏漏了）。
+       触屏端只留极轻的背景压暗，不做任何几何变化；缩放只在精确指针设备上保留。 */
     .tab-item:active {
-      transform: scale(0.9);
+      transform: none;
+      background-color: rgba(0, 0, 0, 0.03);
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .tab-item:active {
+        transform: scale(0.94);
+        background-color: transparent;
+      }
     }
 
         .loading {
@@ -2753,7 +2778,9 @@
       .tabbar {
         left: 50%;
         right: auto;
-        transform: translateX(-50%);
+        /* ★v155：这条会覆盖基础规则的 transform，必须把 translateZ(0) 带上，
+           否则平板档底栏会掉回「逐帧重绘」状态。 */
+        transform: translateX(-50%) translateZ(0);
         bottom: calc(16px + env(safe-area-inset-bottom));
         width: auto;
         min-width: 380px;
