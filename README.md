@@ -923,3 +923,41 @@ CZ88 的接口**不返回任何额度/余额字段**（常见额度路径全部 
 - 备份：`_bak154_20261203_223201`（母本）+ `_prevwebroot_20261203_223204`（线上），回滚只需把备份装回去再重启一次。
 - 本轮自检 **PASS 79 / FAIL 0**；回归全部为 0 失败：SEO 135、疑似违规 77、@ 显示 16、@ 入库 19、解封 25、内容审核 108、IP 链路 12。
 - Pages 推送后逐字节回读 13 个路径全部一致，仓库内仍然没有后台文件与服务端源码。
+
+## 27. v155 详解：修掉上下滑动时底部四个图标的抖动
+
+**日期**：2026-12-04（服务器本地时间）
+**改动面**：只有 `masters/app.css`（底栏区段 +7 行声明与说明注释），外加 `index.html`/`404.html` 里的缓存版本号 `app.css?v=16 → 17`、`app.js?v=154 → 155`
+**没动的**：`app.js`（含四个图标本体）、`server.js`、`admin.html`、数据库、接口、进程（**一次都没重启**）、任何文件都未删除
+
+### 27.1 现象与两个成因
+
+反馈：上下滑动页面时，底部那四个图标一直在抖。查下来是两件独立的事叠在一起，都只在触屏滚动时发生：
+
+1. **按压反馈被滑动误触发。** 手指按住屏幕上滑动时浏览器同样会把那一段保持成 `:active`，而底栏四个 tab 的 `:active` 写的是 `transform: scale(0.9)`，又和卡片共用一条 `transition: transform 120ms` 的名单——于是滑一下就是「压扁→回弹→再压扁」，看起来就是抖。这和 v151 修掉的「列表卡片头像随滚动一直闪」是同一类问题，当时漏了底栏。
+2. **固定底栏没有独立合成层。** `app.css` 里写了一条注释「不加 translateZ(0)，避免 iOS 滚动时 fixed 元素跳动」，v154 把原来的字体图标换成内联 SVG 描边之后，这条 `position: fixed` 的栏每滚一帧都要按新的亚像素偏移重新栅格化一次 1.9 的描边，线宽在两档灰度间来回跳。实测（DPR 2.75）：滚动偏移从 0 到 2.5 DIP 时，栏顶从 2369px 漂到 2376px，描边行同样整体错位。顶栏是 `sticky`，所以不抖。
+
+### 27.2 五处改动（`app.css`）
+
+| # | 位置 | 改动 |
+| --- | --- | --- |
+| ① | `.tabbar`（移动端基础规则） | 加 `transform: translateZ(0)` + `will-change: transform` + `backface-visibility: hidden`，把底栏提成独立合成层 |
+| ② | `.tab-icon svg` | 加 `shape-rendering: geometricPrecision`，描边不再被吸附到设备像素网格 |
+| ③ | 卡片共享过渡名单 | 名单里去掉 `.tab-item`，另起一条 `.tab-item { transition: background-color 120ms }`（其余元素的 `transform` 过渡保持原样） |
+| ④ | `.tab-item:active` | 触屏端改成 `transform: none` + 极轻的背景压暗；缩放挪进 `@media (hover: hover) and (pointer: fine)`，桌面鼠标点按仍有 `scale(0.94)` 手感 |
+| ⑤ | `.tabbar`（768–1023 平板段） | 居中写法改为 `translateX(-50%) translateZ(0)`，同样吃到合成层收益 |
+
+视觉零变化：静息状态下底栏截图逐字节相同；选中仍是 `--color-primary` 的绿、未选中仍是 `#999`。
+
+### 27.3 验证方式
+
+- 真浏览器复核（headless Chrome + CSSOM + `getComputedStyle`）：底栏计算值从 `transform: none / will-change: auto / backface-visibility: visible` 变为已提升合成层，`shape-rendering` 从 `auto` 变为 `geometricprecision`，`.tab-item` 的 `transition-property` 从 `transform, background-color` 变为只剩 `background-color`；共享名单里确认已无 `.tab-item`，触屏 `:active` 无缩放、缩放只在精确指针媒体查询里。18 项断言全绿。
+- 样式自检脚本 `_css_test155.js`：装前 34/34、装后 54/54，其中包含「与 v154 那份 CSS 逐行 diff，差异只落在底栏区段」的白名单核对。
+- 回归 `_test155.js`（由 v154 自检派生、版本号参数化）PASS 89 / FAIL 0；部署前 `_test154.js` 原样跑 PASS 79 / FAIL 0。历史专项全部 0 失败：SEO 135、疑似违规 77、@ 显示 16、@ 入库 19、解封 25、内容审核 108、IP 链路 12。
+
+### 27.4 上线与安全边界
+
+- 本轮纯样式，**不重启 pm2**：pid 3250687、restarts 139、签名密钥 md5 三个时点完全一致 → 没有任何用户被登出；老用户靠 `app.css?v=17` 拿到新样式。
+- 备份 `_bak155_20261204_222130`（母本 + 线上）与构建自身的 `_prevwebroot_20261204_222133`；回滚只需把 `app.css` 与 `index.html`/`404.html` 装回去再跑一次 `build.sh 154`，同样不需要重启。
+- 后台入口行为与 v154 完全一致：子路径部署的 `/zanhua/admin` 仍然 302 到管理员入口并返回 329,353B 的后台页，主站与裸 IP 的 `/admin` 仍然只有首页壳，仓库里依旧没有 `admin.html` 与 `server.js`。
+- Pages 侧本轮推送 13 个路径（`app.css`、`app.js`、`index.html`、`404.html`、五个静态页、`sitemap.xml`、`robots.txt`、`ads.txt`、`admin/index.html`），逐字节回读全部一致；`app.js` 与 v154 完全相同，仅作对齐。**仓库内既有文件一个都没删除。**
