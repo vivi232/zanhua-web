@@ -399,20 +399,6 @@ if ("serviceWorker" in navigator) {
 })();
 </script>
   <script>(function() {
-  /* ★v161：兜底提示——15 秒后仍是空白骨架（连 app.js 都没跑起来）就给一个可点的重试按钮，
-     不再让人对着灰屏干等。 */
-  setTimeout(function() {
-    var sk = document.getElementById("app-skeleton");
-    var ap = document.getElementById("app");
-    if (!sk || sk.style.display === "none" || !ap || ap.innerHTML.trim()) return;
-    var d = document.createElement("div");
-    d.style.cssText = "position:fixed;left:0;right:0;bottom:86px;text-align:center;z-index:9999;";
-    d.innerHTML = '<span style="display:inline-block;background:#099536;color:#fff;padding:10px 20px;border-radius:20px;font-size:14px;box-shadow:0 4px 14px rgba(0,0,0,.18);" onclick="location.reload()">网络较慢，点此重新加载</span>';
-    document.body.appendChild(d);
-  }, 15000);
-})();
-</script>
-  <script>(function() {
   var p = window.location.pathname;
   if (p.indexOf("/appeal/") !== -1 || p.split("/").filter(Boolean).indexOf("appeal") !== -1) {
     var sk = document.getElementById("app-skeleton");
