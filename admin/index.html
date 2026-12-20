@@ -380,7 +380,7 @@ if ("serviceWorker" in navigator) {
   <script>(function() {
   /* ★v161：主线路照旧（Pages / 源站同源）。大陆到 GitHub Pages 偶发把 app.js 卡死，
      导致一直停在骨架屏，所以 5.5 秒没拿到就自动改从源站 IP 再拉一次同一份。 */
-  var VER = "?v=172";
+  var VER = "?v=173";
   var isPages = /(^|\.)zanhua\.asia$/i.test(location.hostname);
   var primary = window.__BASE + "/app.js" + VER;
   var alt = isPages ? "https://154.201.81.86/zanhua/app.js" + VER : "/zanhua/app.js" + VER;
