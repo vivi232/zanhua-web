@@ -14,9 +14,14 @@
       --color-red: #ff2442;
       --color-yellow: #ffc107;
       --safe-area-inset-bottom: env(safe-area-inset-bottom);
-      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-      --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+      --ease-out: cubic-bezier(0.32, 0.72, 0, 1);
+      --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
       --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+      /* ★v158 动效时长统一：按压 120 / 快 200 / 常规 260 / 页面 320 */
+      --dur-press: 120ms;
+      --dur-fast: 200ms;
+      --dur-base: 260ms;
+      --dur-page: 320ms;
     }
     * {
       margin: 0;
@@ -594,8 +599,8 @@
     body:has(.dialog-modal.active) {
       overflow: hidden !important;
       touch-action: none !important;
-      position: fixed !important;
-      width: 100% !important;
+      /* ★v158：v157 起 body 本身已不滚动（#app 内部滚），这里再 position:fixed
+         会在弹窗开关时把整页顶一下，也是底栏闪动的来源之一。只保留滚动锁。 */
     }
     .modal-overlay {
       position: fixed;
@@ -605,12 +610,26 @@
       bottom: 0;
       background: rgba(0,0,0,0.5);
       z-index: 200;
-      display: none;
+      display: flex;
       align-items: flex-end;
       justify-content: center;
+      /* ★v158：弹窗以前 display:none 硬切，关闭时没有任何动画。
+         改成「常驻 flex + 透明度过渡」，关闭时遮罩渐隐、卡片下滑，和 X 一样。 */
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition: opacity var(--dur-base) var(--ease-out), visibility 0s linear var(--dur-page);
     }
     .modal-overlay.active {
-      display: flex;
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transition: opacity var(--dur-fast) var(--ease-out);
+    }
+    .modal-overlay.pnvs-prerender {
+      visibility: visible !important;
+      opacity: 1 !important;
+      pointer-events: none !important;
     }
     .modal-content {
       background: #fff;
@@ -619,8 +638,14 @@
       border-radius: 16px 16px 0 0;
       padding: 16px 20px calc(20px + env(safe-area-inset-bottom));
       overflow-y: auto;
-      animation: slideUp 300ms var(--ease-drawer);
+      transform: translateY(100%);
+      transition: transform var(--dur-page) var(--ease-drawer), opacity var(--dur-base) var(--ease-out);
+      will-change: transform;
       box-sizing: border-box;
+    }
+    .modal-overlay.active .modal-content {
+      transform: translateY(0);
+      opacity: 1;
     }
     @keyframes slideUp {
       from { transform: translateY(100%); }
@@ -1551,8 +1576,7 @@
       opacity: 0;
       pointer-events: none;
       transition: opacity 250ms var(--ease-out);
-      backdrop-filter: blur(4px);
-      -webkit-backdrop-filter: blur(4px);
+      /* ★v158：按站主要求，去掉弹窗背景模糊，只保留暗色遮罩 */
       padding: 20px;
       will-change: opacity;
     }
@@ -3133,3 +3157,76 @@
 .comment-item[data-ad="1"] .c-like {
   pointer-events: none;
 }
+
+  /* ================= ★v158 全局动效统一（参考 X 手机端） =================
+     1) 页面切换用 View Transitions：前进右进、返回右出、tab 间淡入淡出；
+     2) 弹窗改渐隐 + 下滑（上面 .modal-overlay / .modal-content）；
+     3) 按压统一 120ms 透明度反馈，不再硬切；
+     4) 所有时长/缓动走 --dur-* / --ease-*，后续调手感只改 token。 */
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    mix-blend-mode: normal;
+  }
+  @keyframes zhVtOutLeft {
+    to { transform: translateX(-24%); opacity: 0.72; }
+  }
+  @keyframes zhVtInRight {
+    from { transform: translateX(100%); }
+  }
+  @keyframes zhVtOutRight {
+    to { transform: translateX(100%); }
+  }
+  @keyframes zhVtInLeft {
+    from { transform: translateX(-24%); opacity: 0.72; }
+  }
+  @keyframes zhVtFadeOut {
+    to { opacity: 0; }
+  }
+  @keyframes zhVtFadeIn {
+    from { opacity: 0; }
+  }
+  html[data-nav="forward"]::view-transition-old(root) {
+    animation: zhVtOutLeft var(--dur-page) var(--ease-drawer) both;
+  }
+  html[data-nav="forward"]::view-transition-new(root) {
+    animation: zhVtInRight var(--dur-page) var(--ease-drawer) both;
+  }
+  html[data-nav="back"]::view-transition-old(root) {
+    animation: zhVtOutRight var(--dur-page) var(--ease-drawer) both;
+  }
+  html[data-nav="back"]::view-transition-new(root) {
+    animation: zhVtInLeft var(--dur-page) var(--ease-drawer) both;
+  }
+  html[data-nav="tab"]::view-transition-old(root) {
+    animation: zhVtFadeOut 140ms ease-out both;
+  }
+  html[data-nav="tab"]::view-transition-new(root) {
+    animation: zhVtFadeIn 200ms ease-out both;
+  }
+  button {
+    transition: opacity var(--dur-press) var(--ease-out),
+                transform var(--dur-press) var(--ease-out),
+                background-color var(--dur-fast) var(--ease-out);
+  }
+  button:active:not(:disabled) {
+    opacity: 0.72;
+  }
+  .action-item:active,
+  .modal-item:active,
+  .setting-item:active,
+  .list-item:active {
+    background-color: #f2f2f2;
+  }
+  .post-card:active {
+    background-color: #f7f7f7;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html[data-nav]::view-transition-old(root),
+    html[data-nav]::view-transition-new(root) {
+      animation: none !important;
+    }
+    .modal-overlay,
+    .modal-content {
+      transition-duration: 1ms !important;
+    }
+  }
