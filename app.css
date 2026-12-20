@@ -33,6 +33,12 @@
       height: 100%;
       margin: 0;
       padding: 0;
+      /* ★v157：iOS 26 Safari 的 position:fixed 在滚动时会上下漂 10~24px（WebKit
+         bug 297779，系统组件问题，CSS 无法修）。改为「页面不滚、#app 内部滚、
+         底栏用 absolute 钉在 body 底部」：底栏不再参与任何 fixed 层的位移，
+         四个图标也就不会再跟着 fixed 层抖。 */
+      overflow: hidden;
+      position: relative;
       font-family: 'ZanhuaSans', 'ZanhuaSansLatin', 'EmojiFont', -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif;
       background: var(--color-bg);
       color: var(--color-text-primary);
@@ -150,30 +156,29 @@
       color: #333;
     }
     .tabbar {
-      position: fixed;
-      bottom: 0;
-      left: 0;
-      right: 0;
+      /* ★v157：不再 position:fixed。底栏是 #tabbar-container（absolute）里的普通块，
+         页面滚动发生在 #app 内部，底栏完全不参与 fixed 层，iOS 26 的 fixed 漂移
+         再也影响不到它。高度固定成整数 52px + 安全区，避免亚像素栅格化。 */
+      position: relative;
       background: var(--color-bg-white);
       display: flex;
       justify-content: space-around;
-      padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
-      border-top: 0.5px solid var(--color-border);
+      height: calc(52px + env(safe-area-inset-bottom));
+      padding: 0 0 env(safe-area-inset-bottom);
+      border-top: none;
+      box-shadow: inset 0 0.5px 0 var(--color-border);
       z-index: 100;
-      /* ★v155：底栏是 position:fixed，滚动时浏览器会把它连同里面的内联 SVG 描边
-         逐帧重新栅格化，1.9 的线宽每次落在不同亚像素网格上 = 「图标一直在抖」。
-         提升成独立合成层后，滚动只做整层位移，描边相位不再每帧变化。 */
-      transform: translateZ(0);
-      will-change: transform;
-      backface-visibility: hidden;
     }
     .tab-item {
       flex: 1;
+      height: 100%;
       display: flex;
       flex-direction: column;
       align-items: center;
+      justify-content: center;
       gap: 2px;
       font-size: 11px;
+      line-height: 14px;
       color: var(--color-text-tertiary);
       cursor: pointer;
     }
@@ -182,20 +187,15 @@
     }
     .tab-icon {
       font-size: 22px;
-      /* ★v156：iPhone Safari 实测「只有四个图标在抖、底栏本身不漂」。
-         把每个图标固定成 24×24 的整数盒子，并单独提升为合成层：
-         图标栅格只生成一次，页面滚动时只做整层位移，SVG 描边不再逐帧重新抗锯齿。 */
+      /* ★v157：固定 24×24 整数盒子，图标几何不再受行高/基线影响；
+         底栏已改为普通块，不需要再给图标单独提升合成层。 */
       width: 24px;
       height: 24px;
+      flex: 0 0 24px;
       display: flex;
       align-items: center;
       justify-content: center;
       line-height: 0;
-      transform: translateZ(0);
-      -webkit-transform: translateZ(0);
-      will-change: transform;
-      backface-visibility: hidden;
-      -webkit-backface-visibility: hidden;
     }
     .card {
       background: var(--color-bg-white);
@@ -1308,13 +1308,8 @@
       height: 24px;
       /* ★v155：shape-rendering 默认 auto，Chrome 会把描边自动吸附到设备像素网格，
          亚像素相位一变就在两档灰度之间跳；固定成 geometricPrecision 后线宽稳定。
-         ★v156：再补一层独立合成提示，iOS Safari 滚动时不再重绘 1.9 描边。 */
+         ★v157：底栏已不参与 fixed 层，去掉 v156 的合成层提示，避免嵌套层的亚像素重采样。 */
       shape-rendering: geometricPrecision;
-      transform: translateZ(0);
-      -webkit-transform: translateZ(0);
-      will-change: transform;
-      backface-visibility: hidden;
-      -webkit-backface-visibility: hidden;
     }
     @keyframes spin {
       from { transform: rotate(0deg); }
@@ -1805,6 +1800,12 @@
     }
 
         #app {
+      /* ★v157：由 #app 接管页面滚动（body 不再滚），fixed 底栏的 iOS 漂移问题从根上消失 */
+      height: 100%;
+      overflow-y: auto;
+      overflow-x: hidden;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior-y: contain;
     }
     /* ★v151：页面切换动画不再改变整体透明度。
        原来 pageSlideInRight from opacity:.4 / pageFadeIn from opacity:0 会让整页（头像、帖子图片）
@@ -1830,6 +1831,12 @@
     }
 
         #tabbar-container {
+      /* ★v157：absolute 钉在 body 底部（body 不滚动），彻底避开 iOS 26 的 fixed 漂移 */
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 100;
       transition: opacity 250ms var(--ease-out), transform 250ms var(--ease-out);
     }
     #tabbar-container.tabbar-hidden {
@@ -2798,11 +2805,12 @@
         --feed-max: 728px;
       }
       .tabbar {
+        /* ★v157：平板档是悬浮胶囊，相对 #tabbar-container 绝对定位；不再用 fixed */
+        position: absolute;
+        height: auto;
         left: 50%;
         right: auto;
-        /* ★v155：这条会覆盖基础规则的 transform，必须把 translateZ(0) 带上，
-           否则平板档底栏会掉回「逐帧重绘」状态。 */
-        transform: translateX(-50%) translateZ(0);
+        transform: translateX(-50%);
         bottom: calc(16px + env(safe-area-inset-bottom));
         width: auto;
         min-width: 380px;
@@ -2844,6 +2852,7 @@
         position: fixed;
         top: 0;
         bottom: 0;
+        height: auto;
         left: max(0px, calc(50% - 550px));
         width: 220px;
         display: flex;
