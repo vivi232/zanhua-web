@@ -1936,24 +1936,9 @@
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
-    .modal-overlay.active {
-      animation: overlayFadeIn 220ms var(--ease-out) both;
-    }
-    .dialog-modal.active {
-      animation: overlayFadeIn 220ms var(--ease-out) both;
-    }
-    @keyframes overlayFadeIn {
-      from { opacity: 0; }
-      to   { opacity: 1; }
-    }
-    @keyframes dialogSlideUp {
-      from { transform: translateY(40px); opacity: 0; }
-      to   { transform: translateY(0);    opacity: 1; }
-    }
-    .modal-overlay.active .modal-content,
-    .dialog-modal.active .dialog-modal-content {
-      animation: dialogSlideUp 280ms var(--ease-out);
-    }
+    /* ★v163：这里原来有一套「overlayFadeIn / dialogSlideUp」旧动画，v158 起遮罩走 opacity 过渡、
+       卡片走 transform 过渡，两套同时跑会打架：卡片先按 keyframes 从 translateY(40px) 蹦一下、
+       遮罩又各自淡入一次，站主看到的就是「弹窗会闪一下」。已整段删除，入口/退场只由 transition 负责。 */
         #toast-container > div {
       animation: toastFadeIn 200ms var(--ease-out);
     }
@@ -3231,14 +3216,15 @@
     }
   }
 
-  /* ================= ★v160 弹窗打开时隐藏底栏 =================
-     遮罩 z-index 200、底栏容器 100，理论上已经盖住；但 iOS 上弹窗是独立合成层，
-     半透明遮罩压不住底下的白底 tab，用户看到的就是「底下那个 tab 还明明亮亮」。
-     最稳的做法：只要有弹窗 / 对话框处于 active，直接把底栏容器收掉（瞬时，不参与过渡）。
+  /* ================= ★v163 弹窗打开时底栏「一起变暗」，但不消失 =================
+     v160 的做法是把底栏整块收掉（visibility:hidden），站主反馈「希望 tab 栏不要消失，
+     但要跟着一起变暗」。这里改成：保留布局与可见性，只把整条底栏压到 40% 不透明度，
+     视觉上就像被上面那层暗色遮罩盖住；同时关掉点击，避免点到后面的 tab。
+     底栏容器本身有 transition: opacity 250ms，所以开/关弹窗都是平滑变暗/变亮。
      :has() 不支持的内核会整条忽略，不影响其它样式。 */
   body:has(.modal-overlay.active) #tabbar-container,
   body:has(.dialog-modal.active) #tabbar-container {
-    visibility: hidden !important;
-    opacity: 0 !important;
+    visibility: visible !important;
+    opacity: .4 !important;
     pointer-events: none !important;
   }

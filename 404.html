@@ -143,7 +143,7 @@ if ("serviceWorker" in navigator) {
     .sk-tabbar-item { width: 24px; height: 24px; border-radius: 4px; }
   </style>
   <link id="faCss" rel="stylesheet" data-src="https://154.201.81.86/zanhua/static/fontawesome/css/all.min.css?v=2">
-  <link id="appCss" rel="stylesheet" data-src="/app.css?v=21">
+  <link id="appCss" rel="stylesheet" data-src="/app.css?v=22">
   <script>(function() {
   [ "faCss", "appCss" ].forEach(function(id) {
     var l = document.getElementById(id);
@@ -378,7 +378,7 @@ if ("serviceWorker" in navigator) {
   </div>
   <script>(function() {
   /* ★v161：与 index.html 同款兜底——Pages 卡住时改从源站 IP 拉 app.js */
-  var VER = "?v=162";
+  var VER = "?v=163";
   var isPages = /(^|\.)zanhua\.asia$/i.test(location.hostname);
   var primary = window.__BASE + "/app.js" + VER;
   var alt = isPages ? "https://154.201.81.86/zanhua/app.js" + VER : "/zanhua/app.js" + VER;
