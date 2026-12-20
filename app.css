@@ -1930,7 +1930,8 @@
        触屏端只留极轻的背景压暗，不做任何几何变化；缩放只在精确指针设备上保留。 */
     .tab-item:active {
       transform: none;
-      background-color: rgba(0, 0, 0, 0.03);
+      /* ★v168：站主要求去掉按压时那块方形底色（它是背景色不是阴影，四四方方很扎眼） */
+      background-color: transparent;
     }
     @media (hover: hover) and (pointer: fine) {
       .tab-item:active {
