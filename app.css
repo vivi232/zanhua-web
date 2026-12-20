@@ -3244,3 +3244,6 @@
      真正的原因是 iOS 上遮罩被 .adjustModalsToKeyboard() 缩成了「可视视口」高度，
      正好停在底栏上沿，盖不到底栏（v164 已在 JS 里把遮罩改成永远铺满整屏）。
      所以这里不再给底栏单独调透明度，让同一层 rgba(0,0,0,.5) 遮罩自然压住它即可。 */
+
+/* ★v179：恢复登录卡片时用的一帧静音类——只关过渡/动画，不改变任何可见样式 */
+.zh-noanim, .zh-noanim * { transition: none !important; animation: none !important; }
