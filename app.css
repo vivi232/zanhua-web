@@ -1869,8 +1869,10 @@
       to   { transform: translateY(0); }
     }
     .page-enter {
+      /* ★v169：去掉 will-change: transform。它会让 #app 永久成为合成层 + fixed 的包含块：
+         ① 每次 innerHTML 重建都要整层重新栅格化，iOS 上就表现为图片/头像「闪一下」；
+         ② v168 之前弹层遮罩被裁在 #app 里，根因也是它。240ms 的动画不需要提前提层。 */
       animation: pageSlideInRight 240ms var(--ease-out) backwards;
-      will-change: transform;
     }
     .page-enter-soft {
       animation: none;
