@@ -182,6 +182,20 @@
     }
     .tab-icon {
       font-size: 22px;
+      /* ★v156：iPhone Safari 实测「只有四个图标在抖、底栏本身不漂」。
+         把每个图标固定成 24×24 的整数盒子，并单独提升为合成层：
+         图标栅格只生成一次，页面滚动时只做整层位移，SVG 描边不再逐帧重新抗锯齿。 */
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      line-height: 0;
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+      will-change: transform;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
     }
     .card {
       background: var(--color-bg-white);
@@ -1290,9 +1304,17 @@
     }
     .tab-icon svg {
       display: block;
+      width: 24px;
+      height: 24px;
       /* ★v155：shape-rendering 默认 auto，Chrome 会把描边自动吸附到设备像素网格，
-         亚像素相位一变就在两档灰度之间跳；固定成 geometricPrecision 后线宽稳定。 */
+         亚像素相位一变就在两档灰度之间跳；固定成 geometricPrecision 后线宽稳定。
+         ★v156：再补一层独立合成提示，iOS Safari 滚动时不再重绘 1.9 描边。 */
       shape-rendering: geometricPrecision;
+      transform: translateZ(0);
+      -webkit-transform: translateZ(0);
+      will-change: transform;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
     }
     @keyframes spin {
       from { transform: rotate(0deg); }
