@@ -377,9 +377,23 @@ if ("serviceWorker" in navigator) {
     <div id="atUserList"></div>
   </div>
   <script>(function() {
-  var s = document.createElement("script");
-  s.src = window.__BASE + "/app.js?v=160";
-  document.body.appendChild(s);
+  /* ★v161：与 index.html 同款兜底——Pages 卡住时改从源站 IP 拉 app.js */
+  var VER = "?v=161";
+  var isPages = /(^|\.)zanhua\.asia$/i.test(location.hostname);
+  var primary = window.__BASE + "/app.js" + VER;
+  var alt = isPages ? "https://154.201.81.86/zanhua/app.js" + VER : "/zanhua/app.js" + VER;
+  var loaded = false, t = null;
+  function load(src, isAlt) {
+    if (loaded) return;
+    if (isAlt && t) { clearTimeout(t); t = null; }
+    var s = document.createElement("script");
+    s.src = src;
+    s.onload = function() { loaded = true; if (t) { clearTimeout(t); t = null; } };
+    if (!isAlt) s.onerror = function() { load(alt, true); };
+    document.body.appendChild(s);
+  }
+  load(primary, false);
+  t = setTimeout(function() { if (!loaded) load(alt, true); }, 5500);
 })();
 </script>
   <script>(function() {
