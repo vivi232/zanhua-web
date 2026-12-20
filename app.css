@@ -602,13 +602,35 @@
       /* ★v158：v157 起 body 本身已不滚动（#app 内部滚），这里再 position:fixed
          会在弹窗开关时把整页顶一下，也是底栏闪动的来源之一。只保留滚动锁。 */
     }
+    /* ★v165：遮罩不再画在 overlay 自己的盒子上，而是画成一块「四周各外扩 160px 的固定铺层」。
+       iPhone 上 overlay 的盒子会因可视视口/安全区算短，或者底栏因层叠跑到了 overlay 盒子之外，
+       这块铺层都一定盖住底栏——站主要的「底栏和整页一起变暗」才真正成立。
+       铺层 z-index:-1 待在自己 overlay 的层叠上下文内（200/300），所以仍在底栏(100)之上。 */
+    .modal-overlay::before,
+    .dialog-modal::before {
+      content: "";
+      position: fixed;
+      top: -160px;
+      left: -160px;
+      right: -160px;
+      bottom: -160px;
+      background: rgba(0,0,0,0.5);
+      z-index: -1;
+      opacity: 0;
+      transition: opacity var(--dur-fast) var(--ease-out);
+      pointer-events: none;
+    }
+    .modal-overlay.active::before,
+    .dialog-modal.active::before {
+      opacity: 1;
+    }
     .modal-overlay {
       position: fixed;
       top: 0;
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0,0,0,0.5);
+      background: transparent;
       z-index: 200;
       display: flex;
       align-items: flex-end;
@@ -1568,7 +1590,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(0,0,0,0.45);
+      background: transparent;
       z-index: 300;
       display: flex;
       align-items: center;
@@ -2766,9 +2788,7 @@
         align-items: center;
         justify-content: center;
         padding: 20px;
-        background: rgba(0,0,0,0.35);
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
+        background: transparent;
       }
       .modal-overlay.active .modal-content {
         animation: dialogPop 250ms var(--ease-out);
