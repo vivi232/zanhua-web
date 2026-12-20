@@ -3216,15 +3216,8 @@
     }
   }
 
-  /* ================= ★v163 弹窗打开时底栏「一起变暗」，但不消失 =================
-     v160 的做法是把底栏整块收掉（visibility:hidden），站主反馈「希望 tab 栏不要消失，
-     但要跟着一起变暗」。这里改成：保留布局与可见性，只把整条底栏压到 40% 不透明度，
-     视觉上就像被上面那层暗色遮罩盖住；同时关掉点击，避免点到后面的 tab。
-     底栏容器本身有 transition: opacity 250ms，所以开/关弹窗都是平滑变暗/变亮。
-     :has() 不支持的内核会整条忽略，不影响其它样式。 */
-  body:has(.modal-overlay.active) #tabbar-container,
-  body:has(.dialog-modal.active) #tabbar-container {
-    visibility: visible !important;
-    opacity: .4 !important;
-    pointer-events: none !important;
-  }
+  /* ================= ★v164 弹窗时底栏跟着整页一起变暗 =================
+     v163 是靠给底栏单独压 opacity，站主指出那只是「底栏自己变成半透明」，不是背景整体变暗。
+     真正的原因是 iOS 上遮罩被 .adjustModalsToKeyboard() 缩成了「可视视口」高度，
+     正好停在底栏上沿，盖不到底栏（v164 已在 JS 里把遮罩改成永远铺满整屏）。
+     所以这里不再给底栏单独调透明度，让同一层 rgba(0,0,0,.5) 遮罩自然压住它即可。 */
