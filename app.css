@@ -3230,3 +3230,15 @@
       transition-duration: 1ms !important;
     }
   }
+
+  /* ================= ★v160 弹窗打开时隐藏底栏 =================
+     遮罩 z-index 200、底栏容器 100，理论上已经盖住；但 iOS 上弹窗是独立合成层，
+     半透明遮罩压不住底下的白底 tab，用户看到的就是「底下那个 tab 还明明亮亮」。
+     最稳的做法：只要有弹窗 / 对话框处于 active，直接把底栏容器收掉（瞬时，不参与过渡）。
+     :has() 不支持的内核会整条忽略，不影响其它样式。 */
+  body:has(.modal-overlay.active) #tabbar-container,
+  body:has(.dialog-modal.active) #tabbar-container {
+    visibility: hidden !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+  }
