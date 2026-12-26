@@ -49,7 +49,7 @@
 })();
 
 if ("serviceWorker" in navigator) {
-  navigator.serviceWorker.register(window.__BASE + "/sw.js?v=21").catch(function() {});
+  navigator.serviceWorker.register(window.__BASE + "/sw.test.js?v=test", {scope: window.__BASE + "/admintest/"}).catch(function() {});
 }
 </script>
   <style>
