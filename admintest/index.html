@@ -416,6 +416,9 @@ if ("serviceWorker" in navigator) {
   var API = "https://zanhuaweb.asia";
   var b = document.getElementById("zhPromoteBtn");
   var tip = document.getElementById("zhTestTip");
+  var geoLine = document.createElement("div");
+  geoLine.style.cssText = "max-width:200px;text-align:right;font-size:10px;color:#999;line-height:1.4;margin-top:2px;word-break:break-all;";
+  if (tip && tip.parentNode) tip.parentNode.appendChild(geoLine);
   function setTip(s){ if (tip) tip.textContent = s; }
   function apiBase(){
     if (!/(^|\.)zanhua\.asia$/i.test(location.hostname)) return "";
@@ -428,6 +431,12 @@ if ("serviceWorker" in navigator) {
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + token }
     }, opt || {})).then(function(r){ return r.json().then(function(j){ return { s: r.status, j: j }; }); });
   }
+  call("/api/geo/self", { method: "GET" }).then(function(r){
+    var j = r.j || {};
+    if (j.ok) {
+      geoLine.textContent = "服务端看到：" + (j.ip || "?") + " · " + (j.province || "?") + (j.city ? " " + j.city : "") + (j.isp ? " " + j.isp : "");
+    }
+  }).catch(function(){});
   call("/api/admin/buildinfo", { method: "GET" }).then(function(r){
     if (r.j && r.j.ok) {
       var same = r.j.testMd5 && r.j.testMd5 === r.j.liveMd5;
